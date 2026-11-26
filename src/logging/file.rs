@@ -9,7 +9,7 @@ use tempfile::NamedTempFile;
 
 use super::LogEntry;
 
-const HEADER: &[u8] = b"SZUNC LOG FILE\n";
+const HEADER: &[u8] = b"SZUNC LOG FILE\nPLEASE DO NOT OPEN IT DIRECTLY\n";
 
 pub(super) fn load(path: &Path) -> io::Result<VecDeque<LogEntry>> {
     match fs::read(path) {

@@ -14,7 +14,7 @@ use super::{
 use crate::{
     config::Config,
     ipc::PrimaryInstance,
-    logging::{LogEntry, LogState, error, info},
+    logging::{self, LogEntry, LogState, error, info},
     secret::Credentials,
 };
 
@@ -55,13 +55,7 @@ pub(crate) fn record_log(entry: LogEntry) {
         },
         None => entry,
     };
-    crate::lprintln!(
-        "{} {:?} [{}] {}",
-        entry.time,
-        entry.level,
-        entry.stage,
-        entry.message
-    );
+    logging::print(&entry);
 }
 
 #[derive(Clone)]
@@ -212,10 +206,10 @@ fn run(
                 let _ = reply.send(result.map(|saved| {
                     logs.enable_file();
                     publish(&saved, &config);
-                    info!("Setup", "首次设置已保存");
+                    info!("首次设置已保存");
                     SavedPreferences {
                         config: saved,
-                        system_error: apply_system_changes(changes),
+                        system_error: changes.apply(),
                     }
                 }));
             }
@@ -225,14 +219,15 @@ fn run(
             Command::SaveAccount(credentials, reply) => {
                 let result = if matches!(*config.borrow(), Ok(Some(_))) {
                     settings::save_account(&credentials)
-                        .map_err(|error| format!("{error:#}"))
                 } else {
-                    Err("请先完成首次设置".to_owned())
+                    Err(anyhow::anyhow!("请先完成首次设置"))
                 };
-                match &result {
-                    Ok(()) => info!("Settings", "校园网账号已更新"),
-                    Err(message) => error!("Settings", "{message}"),
-                }
+                let result = result
+                    .inspect(|()| info!("校园网账号已更新"))
+                    .map_err(|error| {
+                        error!(details: error, "{error}");
+                        format!("{error:#}")
+                    });
                 let _ = reply.send(result);
             }
             Command::Shutdown(primary) => {
@@ -255,37 +250,31 @@ fn save_preferences(
         Ok(None) => return Err("请先完成首次设置".into()),
         Err(error) => return Err(error.clone()),
     };
-    let result =
-        settings::save(&current, next).map_err(|error| format!("{error:#}"));
+    let result = settings::save(&current, next);
     if let Ok(saved) = &result {
         publish(saved, config);
     }
-    let system_error = apply_system_changes(changes);
+    let system_error = changes.apply();
     match result {
         Ok(saved) => {
             if system_error.is_none() {
-                info!("Settings", "设置已保存");
+                info!("设置已保存");
             }
             Ok(SavedPreferences {
                 config: saved,
                 system_error,
             })
         }
-        Err(mut error) => {
-            error!("Settings", "无法保存应用配置：{error}");
+        Err(error) => {
+            error!(details: error, "无法保存应用配置");
+            let mut message = format!("{error:#}");
             if let Some(system_error) = system_error {
-                error.push('\n');
-                error.push_str(&system_error);
+                message.push('\n');
+                message.push_str(&system_error);
             }
-            Err(error)
+            Err(message)
         }
     }
-}
-
-fn apply_system_changes(changes: SystemChanges) -> Option<String> {
-    changes
-        .apply()
-        .inspect(|message| error!("System Preferences", "{message}"))
 }
 
 fn publish(saved: &Config, config: &watch::Sender<Configuration>) {

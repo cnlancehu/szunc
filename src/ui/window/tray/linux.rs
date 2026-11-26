@@ -45,15 +45,14 @@ pub(in crate::ui) fn register(
     // The UI starts using the flag after registration returns. An offline
     // callback during registration can already clear it.
     available.store(true, Ordering::Release);
-    let error = match runtime
+    match runtime
         .block_on(async { timeout(REGISTER_TIMEOUT, tray.spawn()).await })
     {
         Ok(Ok(handle)) => return Some(Registration(handle)),
-        Ok(Err(error)) => error.to_string(),
-        Err(_) => "注册超时".into(),
-    };
+        Ok(Err(error)) => warn!(details: error, "无法注册系统托盘"),
+        Err(error) => warn!(details: error, "注册系统托盘超时"),
+    }
     available.store(false, Ordering::Release);
-    warn!("Tray", "无法注册系统托盘：{error}");
     None
 }
 
@@ -105,11 +104,10 @@ impl ksni::Tray for Tray {
     fn watcher_offline(&self, _reason: OfflineReason) -> bool {
         self.available.store(false, Ordering::Release);
         log_error!(
-            "Tray",
             "无法安排托盘掉线后的恢复操作",
             self.app.upgrade_in_event_loop(|app| {
                 if !app.window().is_visible() {
-                    log_error!("Tray", "无法恢复窗口", app.window().show());
+                    log_error!("无法恢复窗口", app.window().show());
                 }
             })
         );

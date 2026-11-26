@@ -49,18 +49,16 @@ pub fn probe(
     let location = headers
         .get("Location")
         .or_else(|| {
-            error!("DrCom Probe", "重定向响应缺少 Location 标头");
+            error!("宿舍区重定向响应缺少 Location 标头");
             None
         })?
         .to_str()
-        .inspect_err(|error| {
-            error!("DrCom Probe", "Location 标头无效：{error}")
-        })
+        .inspect_err(
+            |error| error!(details: error, "宿舍区重定向的 Location 标头无效"),
+        )
         .ok()?;
     let url = Url::parse(location)
-        .inspect_err(|error| {
-            error!("DrCom Probe", "无法解析重定向地址：{error}")
-        })
+        .inspect_err(|error| error!(details: error, "无法解析宿舍区重定向地址"))
         .ok()?;
 
     if url.scheme() != "http"
@@ -77,7 +75,7 @@ pub fn probe(
             .get("wlanuserip")
             .filter(|value| !value.is_empty())
             .or_else(|| {
-                error!("DrCom Probe", "重定向地址缺少 wlanuserip 参数");
+                error!("宿舍区重定向地址缺少 wlanuserip 参数");
                 None
             })?
             .to_string(),
@@ -89,7 +87,7 @@ pub fn probe(
             .get("wlanacip")
             .filter(|value| !value.is_empty())
             .or_else(|| {
-                error!("DrCom Probe", "重定向地址缺少 wlanacip 参数");
+                error!("宿舍区重定向地址缺少 wlanacip 参数");
                 None
             })?
             .to_string(),
@@ -98,15 +96,19 @@ pub fn probe(
     if enhanced_security {
         let current_ip = match local_ip_for_portal() {
             Ok(ip) => ip,
-            Err(_) => {
-                error!("DrCom Verification", "无法获取本机 IP 地址");
+            Err(error) => {
+                error!(details: error, "无法获取本机 IP 地址");
                 return None;
             }
         };
 
         // This can fail when TUN mode is used in proxy.
         if redirect.wlan_user_ip != current_ip.to_string() {
-            error!("DrCom Verification", "重定向中的用户地址与本机地址不符");
+            let redirected_ip = redirect.wlan_user_ip.parse::<IpAddr>();
+            error!(
+                details: format_args!("本机 IP：{current_ip}\n重定向 IP：{redirected_ip:#?}"),
+                "重定向中的用户地址与本机地址不符"
+            );
             return None;
         }
     }

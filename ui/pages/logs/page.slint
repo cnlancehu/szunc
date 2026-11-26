@@ -12,7 +12,6 @@ import { Palette, Size, Transition } from "@ui/style.slint";
 component LogRow inherits VerticalLayout {
     in property <LogEntry> entry;
     private property <bool> expanded;
-    private property <string> summary: root.entry.message == "" ? root.entry.stage : root.entry.message;
     accessible-role: list-item;
 
     LButtonBase {
@@ -22,7 +21,7 @@ component LogRow inherits VerticalLayout {
         focus-color: Palette.focus;
         background-color: root.expanded ? Palette.panel-inset : transparent;
         background-color-hovered: Palette.panel-inset;
-        accessible-label: root.entry.time + " " + severity.text + " " + root.summary;
+        accessible-label: root.entry.time + " " + severity.text + " " + root.entry.message;
         accessible-expanded: root.expanded;
         clicked => { root.expanded = !root.expanded; }
         animate height {
@@ -52,7 +51,7 @@ component LogRow inherits VerticalLayout {
             }
 
             LText {
-                text: root.summary;
+                text: root.entry.message;
                 font-size: Size.text-hs;
                 horizontal-stretch: 1;
                 min-width: 0px;
@@ -88,8 +87,8 @@ component LogRow inherits VerticalLayout {
             height: self.preferred-height;
             padding: 6px;
             spacing: 3px;
-            if root.entry.stage != "": LText {
-                text: root.entry.stage;
+            if root.entry.details != "": LText {
+                text: root.entry.details;
                 font-size: Size.text-sm;
                 color: Palette.gray3;
                 wrap: char-wrap;

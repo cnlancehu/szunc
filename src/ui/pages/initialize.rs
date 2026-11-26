@@ -73,8 +73,8 @@ pub(super) fn bind(app: &App, info: SetupInfo, storage: Storage) {
     );
 }
 
-fn show_error(app: &App, error: impl std::fmt::Display) {
-    error!("Setup", "保存首次设置失败：{error}");
+fn show_error(app: &App, error: impl std::fmt::Display + std::fmt::Debug) {
+    error!(details: error, "保存首次设置失败");
     app.global::<SetupState>().set_save_feedback(SaveFeedback {
         status: SaveStatus::Failed,
         message: format!("保存失败：{error}").into(),

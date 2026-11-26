@@ -216,15 +216,14 @@ async fn check(
                 });
             })
             .await
-            .map_err(|error| format!("{error:#}"))
         }
-        Ok(None) => Err("请先完成首次设置".into()),
-        Err(error) => Err(error),
+        Ok(None) => Err(anyhow::anyhow!("请先完成首次设置")),
+        Err(error) => Err(anyhow::Error::msg(error)),
     };
-    if let Err(message) = &result {
-        error!("Reconnect", "{message}");
-    }
-    result
+    result.map_err(|error| {
+        error!(details: error, "{error}");
+        format!("{error:#}")
+    })
 }
 
 #[cfg(test)]

@@ -51,7 +51,7 @@ impl Startup {
                     .map_err(anyhow::Error::msg)?,
             ),
             Err(error) => {
-                error!("Configuration", "无法读取配置文件：{error}");
+                error!(details: error, "无法读取配置文件");
                 Self::ConfigError(format!(
                     "{}\n{error}",
                     config::path().display()

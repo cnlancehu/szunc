@@ -7,7 +7,7 @@ use crate::{
     secret::{self, Credentials},
 };
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum NetworkCheck {
     Manual,
     Automatic,
@@ -28,7 +28,7 @@ pub(super) async fn check(
         Status::Online => {
             let message = "当前在线";
             if reason == NetworkCheck::Manual {
-                info!("Network Check", "{message}");
+                info!(details: reason, "{message}");
             }
             return Ok(NetworkOutcome::Online(message));
         }
@@ -55,7 +55,7 @@ pub(super) async fn check(
         }
         Status::Offline => return Ok(NetworkOutcome::Offline),
     };
-    info!("Network Check", "{message}");
+    info!(details: reason, "{message}");
     Ok(NetworkOutcome::Online(message))
 }
 

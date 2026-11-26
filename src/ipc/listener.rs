@@ -53,15 +53,15 @@ async fn run(
         accept_clients(server, &handlers, &mut stopping).await
     {
         crate::logging::error!(
-            "IPC Listener",
-            "进程间监听失败，将重新绑定：{error}"
+            details: error,
+            "进程间监听失败，将重新绑定"
         );
         server = tokio::select! {
             biased;
             _ = stopping.wait_for(|stopping| *stopping) => return,
             server = reopen(&bind) => server,
         };
-        crate::logging::info!("IPC Listener", "已恢复进程间监听");
+        crate::logging::info!("已恢复进程间监听");
     }
 }
 
@@ -104,8 +104,8 @@ async fn reopen(
             Ok(server) => return server,
             Err(error) if delay == RETRY_DELAY => {
                 crate::logging::error!(
-                    "IPC Listener",
-                    "进程间监听仍不可用：{error}"
+                    details: error,
+                    "进程间监听仍不可用"
                 );
             }
             Err(_) => {}

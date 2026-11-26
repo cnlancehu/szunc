@@ -52,9 +52,9 @@ impl ActiveChecks {
         let task = self.tasks.spawn(async move {
             match timeout(CHECK_TIMEOUT, probe).await {
                 Ok(result) => result,
-                Err(_) => {
+                Err(error) => {
                     let message = "网络检查超时";
-                    error!("Reconnect", "{message}");
+                    error!(details: error, "{message}");
                     Err(message.into())
                 }
             }
@@ -90,7 +90,7 @@ impl ActiveChecks {
                 NetworkOutcome::Online(message) => Ok(message),
                 NetworkOutcome::Offline => {
                     let message = "似乎不在校园网范围内";
-                    error!("Reconnect", "{message}");
+                    error!("{message}");
                     Err(message.into())
                 }
             });

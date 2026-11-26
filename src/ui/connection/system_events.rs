@@ -1,4 +1,4 @@
-use std::fmt::Display;
+use std::fmt::Debug;
 
 use crate::{
     app::Reconnect,
@@ -27,8 +27,8 @@ impl SystemWatchers {
     }
 }
 
-fn registered<T>(result: Result<T, impl Display>, name: &str) -> Option<T> {
+fn registered<T>(result: Result<T, impl Debug>, name: &str) -> Option<T> {
     result
-        .inspect_err(|error| error!("Reconnect", "无法监听{name}：{error}"))
+        .inspect_err(|error| error!(details: error, "无法监听{name}"))
         .ok()
 }

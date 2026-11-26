@@ -113,7 +113,6 @@ fn bind_install(
             match result {
                 Ok(update) => {
                     info!(
-                        "Update",
                         "版本 {} 已下载并验签，正在准备重启",
                         state.get_release().version
                     );
@@ -132,9 +131,8 @@ fn bind_install(
 }
 
 fn fail(state: &UpdateState<'_>, status: UpdateStatus, error: anyhow::Error) {
-    let message = format!("{error:#}");
-    error!("Update", "{message}");
-    state.set_feedback(message.into());
+    error!(details: error, "{error}");
+    state.set_feedback(format!("{error:#}").into());
     state.set_status(status);
 }
 

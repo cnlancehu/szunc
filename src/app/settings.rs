@@ -2,6 +2,7 @@ use anyhow::{Context, Result};
 
 use crate::{
     config::{self, Config},
+    logging::error,
     secret::{self, Credentials},
 };
 
@@ -77,7 +78,10 @@ impl SystemChanges {
         ]
         .into_iter()
         .filter_map(Result::err)
-        .map(|error| format!("{error:#}"))
+        .map(|error| {
+            error!(details: error, "{error}");
+            format!("{error:#}")
+        })
         .collect::<Vec<_>>();
         (!errors.is_empty()).then(|| errors.join("\n"))
     }

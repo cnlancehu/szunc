@@ -40,9 +40,9 @@ fn request_close(app: &App, tray_available: bool) {
         && state.get_page() == Page::Home
         && state.get_config().exit_behavior
     {
-        log_error!("Window", "无法隐藏窗口", app.window().hide());
+        log_error!("无法隐藏窗口", app.window().hide());
     } else {
-        log_error!("Window", "无法退出应用", slint::quit_event_loop());
+        log_error!("无法退出应用", slint::quit_event_loop());
     }
 }
 
@@ -61,10 +61,10 @@ pub(super) fn initialize(
             || (app.global::<AppState>().get_page() == Page::Home
                 && crate::service::auto_start::launched_at_login());
         if hidden && tray_available.load(Ordering::Acquire) {
-            log_error!("Window", "无法隐藏启动窗口", window.hide());
+            log_error!("无法隐藏启动窗口", window.hide());
             return;
         }
-        log_error!("Window", "无法显示启动窗口", window.show());
+        log_error!("无法显示启动窗口", window.show());
         window.with_winit_window(|window| {
             window.focus_window();
             center(window);
@@ -88,12 +88,11 @@ fn center(window: &Window) {
 
 pub(in crate::ui) fn show(app: Weak<App>) {
     log_error!(
-        "Window",
         "无法安排窗口激活",
         slint::invoke_from_event_loop(move || {
             let Some(app) = app.upgrade() else { return };
             let window = app.window();
-            log_error!("Window", "无法显示窗口", window.show());
+            log_error!("无法显示窗口", window.show());
             window.with_winit_window(|window| {
                 if window.is_minimized() == Some(true) {
                     window.set_minimized(false);

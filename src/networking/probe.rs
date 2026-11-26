@@ -11,11 +11,10 @@ pub const STATUS_CHECK_ENDPOINT: &str = "http://116.62.86.125/";
 pub async fn execute(drcom_enhanced_security: bool) -> Status {
     let response = match client().get(STATUS_CHECK_ENDPOINT).send().await {
         Ok(response) => response,
-        Err(e) => {
+        Err(error) => {
             error!(
-                "Network Probe",
-                "无法访问网络探测地址：{}",
-                e.without_url()
+                details: error.without_url(),
+                "无法访问网络探测地址"
             );
             return Status::Offline;
         }
@@ -31,11 +30,10 @@ pub async fn execute(drcom_enhanced_security: bool) -> Status {
     let headers = response.headers().clone();
     let body = match response.text().await {
         Ok(body) => body,
-        Err(e) => {
+        Err(error) => {
             error!(
-                "Network Probe",
-                "无法读取网络探测响应：{}",
-                e.without_url()
+                details: error.without_url(),
+                "无法读取网络探测响应"
             );
             return Status::Offline;
         }
@@ -49,7 +47,10 @@ pub async fn execute(drcom_enhanced_security: bool) -> Status {
         return Status::NeedSrunLogin(props);
     }
 
-    warn!("Network Probe", "响应未匹配已知的校园网认证门户");
+    warn!(
+        details: format_args!("HTTP 状态码：{status_code}\n响应长度：{} 字节", body.len()),
+        "响应未匹配已知的校园网认证门户"
+    );
 
     Status::Offline
 }
