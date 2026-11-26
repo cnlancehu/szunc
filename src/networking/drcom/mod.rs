@@ -104,6 +104,7 @@ pub fn probe(
             }
         };
 
+        // This can fail when TUN mode is used in proxy.
         if redirect.wlan_user_ip != current_ip.to_string() {
             error!("DrCom Verification", "重定向中的用户地址与本机地址不符");
             return None;
