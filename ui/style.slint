@@ -1,0 +1,121 @@
+import { Palette as SlintPalette } from "std-widgets.slint";
+
+export global Palette {
+    in-out property <ColorScheme> color-scheme: SlintPalette.color-scheme;
+
+    out property <color> gray1: (color-scheme == ColorScheme.light ? #080808 : #f7f7f7);
+    out property <color> gray2: (color-scheme == ColorScheme.light ? #333333 : #cccccc);
+    out property <color> gray3: (color-scheme == ColorScheme.light ? #595959 : #a6a6a6);
+    out property <color> gray4: (color-scheme == ColorScheme.light ? #808080 : #808080);
+    out property <color> gray5: (color-scheme == ColorScheme.light ? #a6a6a6 : #595959);
+    out property <color> gray6: (color-scheme == ColorScheme.light ? #d6d6d6 : #292929);
+    out property <color> gray7: (color-scheme == ColorScheme.light ? #dedede : #212121);
+
+    out property <color> gray7-background: gray7.transparentize(0.05);
+
+    out property <color> panel-inset: color-scheme == ColorScheme.light ? #f3f3f3 : #292929;
+    out property <color> panel-border: color-scheme == ColorScheme.light ? #d6d6d6 : #404040;
+
+    out property <color> action: #2c6ed1;
+    out property <color> focus: color-scheme == ColorScheme.light ? #3478df : #82b1f8;
+
+    out property <color> success-text: color-scheme == ColorScheme.light ? #237a5b : #7bd6b0;
+    out property <color> warning-text: color-scheme == ColorScheme.light ? #94601e : #ebc180;
+    out property <color> error-text: color-scheme == ColorScheme.light ? #b23846 : #f2a0a9;
+
+    out property <color> gray1-light:  #080808;
+    out property <color> gray2-light:  #333333;
+    out property <color> gray3-light:  #595959;
+    out property <color> gray4-light:  #808080;
+    out property <color> gray5-light:  #a6a6a6;
+    out property <color> gray6-light:  #d6d6d6;
+    out property <color> gray7-light:  #dedede;
+
+    out property <color> gray1-dark: #f7f7f7;
+    out property <color> gray2-dark: #cccccc;
+    out property <color> gray3-dark: #a6a6a6;
+    out property <color> gray4-dark: #808080;
+    out property <color> gray5-dark: #595959;
+    out property <color> gray6-dark: #292929;
+    out property <color> gray7-dark: #212121;
+
+    out property <color> window-close: #e81123;
+
+    out property <color> green: #00ff80;
+    out property <color> blue: #0c8ce9;
+    out property <color> yellow: #ffaa00;
+    out property <color> red: #ff1940;
+}
+
+export global Size {
+    out property <length> spacing-xs: 4px;
+    out property <length> spacing-sm: 5px;
+    out property <length> spacing-base: 10px;
+    out property <length> spacing-lg: 15px;
+
+    out property <length> input-width: 200px;
+    out property <length> input-height: 30px;
+
+    out property <length> control-sm: 30px;
+    out property <length> control-base: 40px;
+    out property <length> control-lg: 50px;
+
+    out property <length> stroke-sm: 2px;
+    out property <length> stroke-base: 3px;
+    out property <length> stroke-lg: 4px;
+
+    out property <length> text-sm: 0.75 * 16px;
+    out property <length> text-hs: 0.875 * 16px;
+    out property <length> text-base: 1 * 16px;
+    out property <length> text-lg: 1.125 * 16px;
+    out property <length> text-xl: 1.25 * 16px;
+    out property <length> text-2xl: 1.5 * 16px;
+    out property <length> text-3xl: 1.75 * 16px;
+    out property <length> text-4xl: 2.25 * 16px;
+    out property <length> text-5xl: 3 * 16px;
+
+    out property <length> icon-sm: 0.75 * 20px;
+    out property <length> icon-hs: 0.875 * 20px;
+    out property <length> icon-base: 1 * 20px;
+    out property <length> icon-lg: 1.125 * 20px;
+    out property <length> icon-xl: 1.25 * 20px;
+    out property <length> icon-2xl: 1.5 * 20px;
+    out property <length> icon-3xl: 1.75 * 20px;
+    out property <length> icon-4xl: 2.25 * 20px;
+    out property <length> icon-5xl: 3 * 20px;
+
+    out property <length> radius: 0.625 * 16px;
+    out property <length> radius-sm: 0.375 * 16px;
+    out property <length> radius-md: 0.5 * 16px;
+    out property <length> radius-lg: 0.625 * 16px;
+    out property <length> radius-xl: 0.875 * 16px;
+    out property <length> radius-2xl: 1.125 * 16px;
+    out property <length> radius-3xl: 1.375 * 16px;
+    out property <length> radius-4xl: 1.625 * 16px;
+
+    out property <length> resize-border: Size.spacing-lg;
+    out property <length> window-content-margin: 24px;
+}
+
+export global FontWeight {
+    out property <int> regular: 400;
+    out property <int> semibold: 600;
+}
+
+export global Z {
+    out property <float> background-color: -3;
+    out property <float> resize-indicator-xy: -2;
+    out property <float> resize-indicator-corner: -1;
+    out property <float> window-control: 0;
+    out property <float> content: 1;
+    out property <float> content-raised: 2;
+    out property <float> popover-content: 3;
+    out property <float> popover-content-raised: 4;
+}
+
+export global Transition {
+    out property <duration> duration-short: 0.15s;
+    out property <duration> duration: 0.3s;
+    out property <duration> duration-long: 0.5s;
+    out property <easing> timing-function: cubic-bezier(0.17, 0.67, 0.54, 1);
+}

@@ -1,0 +1,21 @@
+import { LStatusMessage, LText } from "@ui/components.slint";
+import { LogLevel } from "@ui/logging.slint";
+import { Size } from "@ui/style.slint";
+import { StepPane } from "../StepPane.slint";
+import { SetupState } from "../state.slint";
+
+export component WarningForNonEmptyFolder inherits StepPane {
+    title: "当前目录中已有其他文件";
+
+    LStatusMessage {
+        level: LogLevel.Warn;
+        text: "请新建一个空的文件夹作为程序的长期存放位置，把程序移动进去，然后重新启动";
+        font-size: Size.text-lg;
+    }
+
+    LText {
+        text: SetupState.storage-directory;
+        wrap: char-wrap;
+        font-size: Size.text-lg;
+    }
+}

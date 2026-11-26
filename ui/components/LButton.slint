@@ -1,0 +1,41 @@
+import { Palette, Size } from "@ui/style.slint";
+import { Icon } from "@lucide";
+import { LButtonBase } from "LButtonBase.slint";
+import { LIcon } from "LIcon.slint";
+import { LText } from "LText.slint";
+
+export component LButton inherits LButtonBase {
+    in property <string> text;
+    in property <Icon> icon;
+    in property <brush> text-color: Palette.gray1;
+    in property <brush> icon-color: root.primary-color;
+    in property <length> font-size: Size.text-base;
+    in property <length> icon-size: root.font-size * (Size.icon-base / Size.text-base);
+    in property <length> horizontal-padding: 12px;
+
+    accessible-label: root.text;
+    focus-color: root.text-color;
+
+    HorizontalLayout {
+        alignment: center;
+        spacing: Size.spacing-sm;
+        cross-axis-alignment: center;
+        padding-left: root.horizontal-padding;
+        padding-right: root.horizontal-padding;
+        padding-top: Size.spacing-sm;
+        padding-bottom: Size.spacing-sm;
+
+        if root.icon.paths.length > 0: LIcon {
+            icon: root.icon;
+            stroke: root.icon-color;
+            size: root.icon-size;
+        }
+
+        if root.text != "": LText {
+            text: root.text;
+            color: root.text-color;
+            font-size: root.font-size;
+            accessible-role: none;
+        }
+    }
+}

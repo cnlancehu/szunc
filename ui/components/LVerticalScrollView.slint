@@ -1,0 +1,165 @@
+// Adapted from slint/internal/compiler/widgets/fluent/scrollview.slint
+
+import { Palette, Transition, Size } from "@ui/style.slint";
+import { LIcon } from "LIcon.slint";
+import { LRectangle } from "LRectangle.slint";
+import { IconSet } from "@lucide";
+
+component ScrollViewButton inherits TouchArea {
+    in property <angle> rotation;
+
+    width: Size.spacing-lg;
+    height: Size.spacing-lg;
+
+    LIcon {
+        transform-rotation: root.rotation;
+        size: Size.spacing-lg;
+        icon: IconSet.ChevronUp;
+        stroke: root.has-hover ? Palette.gray2 : Palette.gray4;
+        stroke-width: 4;
+    }
+
+    animate opacity {
+        duration: Transition.duration;
+        easing: Transition.timing-function;
+    }
+}
+
+component ScrollBar inherits LRectangle {
+    in property <length> maximum;
+    in property <length> page-size;
+    in-out property <length> value;
+
+    property <bool> hovered: touch-area.has-hover || touch-area.pressed || up-scroll-button.has-hover || down-scroll-button.has-hover;
+    property <length> button-margin: Size.spacing-xs;
+    property <length> offset: Size.spacing-lg + root.button-margin;
+    property <length> step-size: Size.spacing-base;
+    property <length> expanded-size: Size.stroke-sm * 3;
+    property <length> size: root.hovered ? root.expanded-size : Size.stroke-sm;
+    property <length> inset: (Size.spacing-lg - root.expanded-size) / 2;
+    property <length> track-size: max(0px, root.height - 2 * root.offset);
+    property <length> thumb-size: root.maximum > 0px
+        ? min(root.track-size, max(Size.spacing-xs * 4, root.track-size * root.page-size / (root.maximum + root.page-size))) : 0px;
+    property <length> thumb-travel: max(0px, root.track-size - thumb.height);
+    property <length> thumb-position: root.offset + (root.maximum > 0px ? root.thumb-travel * (-root.value / root.maximum) : 0px);
+
+    border-radius: Size.radius;
+    visible: root.maximum > 0px;
+    clip: true;
+
+    function scroll-to(value: length) {
+        root.value = clamp(value, -root.maximum, 0px);
+    }
+
+    thumb := LRectangle {
+        width: root.size;
+        height: root.thumb-size;
+        x: parent.width - root.inset - self.width;
+        y: root.thumb-position;
+        border-radius: self.width / 2;
+        background: Palette.gray4;
+
+        animate width, height {
+            duration: Transition.duration;
+            easing: Transition.timing-function;
+        }
+    }
+
+    touch-area := TouchArea {
+        property <length> mouse-position: self.mouse-y;
+        property <{ value: length, maximum: length, position: length }> saved-values;
+
+        width: parent.width;
+        height: parent.height;
+
+        function update-saved-values() {
+            self.saved-values = { value: root.value, maximum: root.maximum, position: self.mouse-position };
+        }
+
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
+                self.update-saved-values();
+            }
+        }
+
+        moved => {
+            if (self.pressed && root.thumb-travel > 0px && root.maximum > 0px) {
+                // Keep dragging stable when the content size changes.
+                if (self.saved-values.maximum != root.maximum) {
+                    self.update-saved-values();
+                }
+                root.scroll-to(self.saved-values.value
+                    - (self.mouse-position - self.saved-values.position) * root.maximum / root.thumb-travel);
+            }
+        }
+
+        scroll-event(event) => {
+            let delta = event.delta-y;
+            if (delta != 0px && root.maximum > 0px) {
+                root.scroll-to(root.value + delta);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    up-scroll-button := ScrollViewButton {
+        opacity: root.hovered ? 1 : 0;
+        x: (parent.width - self.width) / 2;
+        y: root.button-margin;
+
+        clicked => {
+            root.scroll-to(root.value + root.step-size);
+        }
+    }
+
+    down-scroll-button := ScrollViewButton {
+        opacity: root.hovered ? 1 : 0;
+        rotation: 180deg;
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height - root.button-margin;
+
+        clicked => {
+            root.scroll-to(root.value - root.step-size);
+        }
+    }
+}
+
+export component LVerticalScrollView {
+    in property <length> spacing;
+    in property <length> content-padding-right;
+
+    min-height: Size.control-lg;
+    min-width: Size.control-lg;
+    horizontal-stretch: 1;
+    vertical-stretch: 1;
+    preferred-height: 100%;
+    preferred-width: 100%;
+
+    flickable := Flickable {
+        mouse-drag-pan-enabled: false;
+        content-y <=> scroll-bar.value;
+        content-width: self.width;
+        content-height: body.preferred-height;
+        width: parent.width;
+        height: parent.height;
+
+        body := VerticalLayout {
+            width: flickable.width;
+            height: self.preferred-height;
+            alignment: start;
+            spacing: root.spacing;
+            padding-right: root.content-padding-right;
+
+            @children
+        }
+    }
+
+    scroll-bar := ScrollBar {
+        width: Size.spacing-lg;
+        x: parent.width - self.width;
+        height: parent.height;
+        maximum: max(0px, flickable.content-height - flickable.height);
+        page-size: flickable.height;
+    }
+}

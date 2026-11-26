@@ -1,0 +1,79 @@
+import {
+    LRectangle,
+    LIcon,
+    LText,
+    LVerticalLayout,
+    LHorizontalLayout,
+} from "@ui/components.slint";
+import { FontWeight, Palette, Size } from "@ui/style.slint";
+import { Icon, IconSet } from "@lucide";
+import { WindowActions, WindowState } from "state.slint";
+
+import { LabelInteractive } from "label.slint";
+
+component Control inherits LRectangle {
+    callback clicked;
+
+    width: Size.control-base;
+    height: Size.control-sm;
+
+    area := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    in property <Icon> icon;
+
+    background: area.has-hover ? hover-background : transparent;
+
+    in property <brush> hover-background: Palette.gray5;
+    in property <brush> stroke: Palette.gray2;
+    in property <brush> hover-stroke: stroke;
+
+    LIcon {
+        icon: parent.icon;
+        stroke: area.has-hover ? parent.hover-stroke : parent.stroke;
+    }
+}
+
+
+export component ControlBar inherits HorizontalLayout {
+    height: self.preferred-height;
+    alignment: space-between;
+
+    LVerticalLayout {
+        padding: Size.radius;
+
+        LabelInteractive { }
+    }
+
+    LHorizontalLayout {
+        Control {
+            icon: IconSet.Minus;
+
+            clicked => {
+                WindowState.minimized = true;
+            }
+        }
+
+        if WindowState.maximized: Control {
+            icon: IconSet.Minimize2;
+            clicked => {
+                WindowState.maximized = false;
+            }
+        }
+
+        Control {
+            icon: IconSet.X;
+            hover-stroke: Palette.gray1-dark;
+            hover-background: Palette.window-close;
+
+            clicked => {
+                WindowActions.request-close();
+            }
+        }
+    }
+}

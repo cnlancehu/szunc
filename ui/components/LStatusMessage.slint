@@ -1,0 +1,53 @@
+import { Icon, IconSet } from "@lucide";
+import { LogLevel } from "@ui/logging.slint";
+import { FontWeight, Palette, Size } from "@ui/style.slint";
+import { LIcon } from "LIcon.slint";
+import { LText } from "LText.slint";
+
+export struct StatusAppearance {
+    label: string,
+    icon: Icon,
+    color: color,
+}
+
+export global StatusStyle {
+    pure public function for-level(level: LogLevel) -> StatusAppearance {
+        if level == LogLevel.Error {
+            return { label: "ERROR", icon: IconSet.CircleX, color: Palette.error-text };
+        }
+        if level == LogLevel.Warn {
+            return { label: "WARN", icon: IconSet.TriangleAlert, color: Palette.warning-text };
+        }
+        return { label: "INFO", icon: IconSet.Info, color: Palette.gray3 };
+    }
+}
+
+export component LStatusMessage inherits HorizontalLayout {
+    in property <LogLevel> level: LogLevel.Info;
+    private property <StatusAppearance> status: StatusStyle.for-level(root.level);
+    in property <string> text: root.status.label;
+    in property <length> font-size: Size.text-hs;
+    in property <int> font-weight: FontWeight.semibold;
+
+    spacing: Size.spacing-sm;
+    cross-axis-alignment: center;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+
+    LIcon {
+        icon: root.status.icon;
+        size: root.font-size * (Size.icon-base / Size.text-base);
+        stroke: root.status.color;
+    }
+
+    LText {
+        text: root.text;
+        color: root.status.color;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+        horizontal-stretch: 1;
+        min-width: 0px;
+        wrap: char-wrap;
+        accessible-role: none;
+    }
+}

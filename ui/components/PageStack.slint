@@ -1,0 +1,47 @@
+import { Size, Transition } from "@ui/style.slint";
+import { WindowState } from "@ui/window/state.slint";
+
+export struct PageTransition { current: int, position: float, interactive: bool }
+
+export component PageStack inherits Rectangle {
+    in property <int> current;
+    in property <bool> animated: true;
+    in property <bool> input-enabled: true;
+    out property <float> position: root.current;
+    out property <bool> moving: abs(root.position - root.current) > 0.001;
+    out property <PageTransition> transition: {
+        current: root.current,
+        position: root.position,
+        interactive: root.input-enabled && !root.moving,
+    };
+
+    animate position {
+        duration: root.animated && !WindowState.opening ? Transition.duration : 0ms;
+        easing: Transition.timing-function;
+    }
+
+    @children
+
+    if root.moving: TouchArea {
+        scroll-event(_) => { return accept; }
+    }
+}
+
+export component PagePane inherits Rectangle {
+    in property <float> offset;
+    x: root.offset * Size.spacing-base;
+    width: 100%;
+    height: 100%;
+    opacity: max(0, 1 - abs(root.offset));
+    visible: self.opacity > 0;
+}
+
+export component SlidePane inherits PagePane {
+    in property <int> index;
+    in property <PageTransition> transition;
+    in property <bool> included: true;
+    out property <bool> selected: root.included && root.index == root.transition.current;
+    out property <bool> interactive: root.selected && root.transition.interactive;
+    offset: root.index - root.transition.position;
+    visible: root.included && root.opacity > 0;
+}

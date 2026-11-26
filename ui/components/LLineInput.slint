@@ -1,0 +1,114 @@
+import { Palette, Size } from "@ui/style.slint";
+import { WindowState } from "@ui/window/state.slint";
+import { LButton } from "LButton.slint";
+import { LRectangle } from "LRectangle.slint";
+import { LText } from "LText.slint";
+import { IconSet } from "@lucide";
+
+export component LLineInput inherits LRectangle {
+    in-out property <string> text;
+    in property <string> label;
+    in property <string> placeholder;
+    in property <InputType> input-type: InputType.text;
+    in property <length> trailing-padding: reveal.visible ? 47px : 12px;
+    in property <bool> enabled: true;
+    out property <bool> has-focus: input.has-focus || reveal.has-focus;
+
+    private property <bool> password-revealed;
+    private property <bool> show-focus-ring: root.enabled && input.has-focus && WindowState.keyboard-input;
+    callback accepted();
+    callback edited(string);
+
+    accessible-role: text-input;
+    accessible-label: root.label;
+    accessible-placeholder-text: root.placeholder;
+    accessible-value: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-set-value(value) => {
+        if root.enabled {
+            root.text = value;
+            root.edited(value);
+        }
+    }
+    accessible-action-set-selection-offsets(anchor, focus) => {
+        input.set-selection-offsets(anchor, focus);
+    }
+
+    forward-focus: input;
+    min-height: 34px;
+    horizontal-stretch: 1;
+    background: Palette.panel-inset;
+    border-color: root.show-focus-ring ? Palette.focus : Palette.panel-border;
+    border-width: root.show-focus-ring ? 2px : 1px;
+    border-radius: Size.radius-md;
+    opacity: root.enabled ? 1 : 0.6;
+
+    changed has-focus => {
+        if root.has-focus { self.ensure-visible(ScrollBehavior.instant); }
+        else { root.password-revealed = false; }
+    }
+
+    TouchArea {
+        enabled: root.enabled;
+        clicked => { input.focus(); }
+    }
+
+    Rectangle {
+        x: 12px;
+        width: max(0px, parent.width - self.x - root.trailing-padding);
+        height: parent.height;
+        clip: true;
+
+        LText {
+            width: parent.width;
+            height: parent.height;
+            text: root.text == "" && input.preedit-text == "" ? root.placeholder : "";
+            color: Palette.gray3;
+            accessible-role: none;
+        }
+
+        input := TextInput {
+            private property <length> scroll-x;
+
+            x: min(0px, max(parent.width - self.width, self.scroll-x));
+            width: max(parent.width, self.preferred-width + self.text-cursor-width);
+            height: parent.height;
+            text <=> root.text;
+            enabled: root.enabled;
+            color: Palette.gray1;
+            selection-foreground-color: Palette.gray1;
+            selection-background-color: Palette.gray6;
+            font-size: Size.text-base;
+            input-type: root.password-revealed ? InputType.text : root.input-type;
+            vertical-alignment: center;
+
+            accessible-role: none;
+
+            cursor-position-changed(position) => {
+                self.scroll-x = max(-position.x, min(parent.width - position.x - self.text-cursor-width, self.scroll-x));
+            }
+
+            accepted => { root.accepted(); }
+            edited => { root.edited(self.text); }
+        }
+    }
+
+    reveal := LButton {
+        visible: root.input-type == InputType.password;
+        enabled: root.enabled && self.visible;
+        x: parent.width - self.width - 6px;
+        y: (parent.height - self.height) / 2;
+        width: 34px;
+        height: 32px;
+        horizontal-padding: 0px;
+        radius: Size.radius-sm;
+        icon: root.password-revealed ? IconSet.Eye : IconSet.EyeClosed;
+        icon-size: Size.icon-hs;
+        primary-color: transparent;
+        icon-color: Palette.gray2;
+        background-color: transparent;
+        background-color-hovered: Palette.gray5.transparentize(0.6);
+        accessible-label: root.password-revealed ? "隐藏密码" : "显示密码";
+        clicked => { root.password-revealed = !root.password-revealed; }
+    }
+}

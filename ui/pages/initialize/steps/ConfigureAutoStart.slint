@@ -1,0 +1,20 @@
+import { AutoStartOption } from "@ui/blocks/Preferences.slint";
+import { LText } from "@ui/components.slint";
+import { Palette, Size } from "@ui/style.slint";
+import { StepPane } from "../StepPane.slint";
+
+export component ConfigureAutoStart inherits StepPane {
+    in-out property <bool> checked <=> auto-start.checked;
+    title: "开机自启";
+    forward-focus: auto-start;
+
+    auto-start := AutoStartOption {
+        editable: root.interactive;
+    }
+
+    LText {
+        text: "电脑开启后，程序将在后台启动，并立即尝试连接校园网";
+        color: Palette.gray3;
+        font-size: Size.text-hs;
+    }
+}

@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+
+zig="${CARGO_ZIGBUILD_ZIG_PATH:-zig}"
+
+# GN probes Clang with --version, which Zig forwards without rewriting -target.
+if [[ $# -eq 1 && $1 == --version ]]; then
+    exec "$zig" c++ --version
+fi
+
+args=()
+enable_evex512=false
+
+for arg in "$@"; do
+    case "$arg" in
+        --target=*) ;;
+        # Skia uses Clang's CPU names. Zig parses hyphens as feature separators.
+        -march=x86-64-v3) args+=("-mcpu=x86_64_v3") ;;
+        -march=x86-64-v4) args+=("-mcpu=x86_64_v4") ;;
+        *)
+            args+=("$arg")
+            if [[ "$arg" == "-mavx512f" ]]; then
+                enable_evex512=true
+            fi
+            ;;
+    esac
+done
+
+if [[ "$enable_evex512" == true ]]; then
+    args+=(-Xclang -target-feature -Xclang +evex512)
+fi
+
+exec "$zig" c++ -target "$SKIA_ZIG_TARGET" "${args[@]}"

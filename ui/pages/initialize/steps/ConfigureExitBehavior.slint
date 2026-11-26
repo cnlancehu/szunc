@@ -1,0 +1,20 @@
+import { TrayOption } from "@ui/blocks/Preferences.slint";
+import { LText } from "@ui/components.slint";
+import { Palette, Size } from "@ui/style.slint";
+import { StepPane } from "../StepPane.slint";
+
+export component ConfigureExitBehavior inherits StepPane {
+    in-out property <bool> close-to-tray <=> tray.checked;
+    title: "关闭窗口时";
+    focus-content => { tray.focus(); }
+
+    tray := TrayOption {
+        enabled: root.interactive;
+    }
+
+    LText {
+        text: "启用后，关闭程序时，程序将退出至系统托盘，持续检测网络状态，并在必要时重连";
+        color: Palette.gray3;
+        font-size: Size.text-hs;
+    }
+}

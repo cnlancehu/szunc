@@ -1,0 +1,10 @@
+import { SaveFeedback } from "@ui/save-feedback.slint";
+import { Config } from "@ui/config.slint";
+
+export global SetupState {
+    in property <string> storage-directory;
+    in property <bool> directory-has-other-files;
+    in property <bool> has-saved-account;
+    in-out property <SaveFeedback> save-feedback;
+    callback complete-setup(config: Config, username: string, password: string, auto-start: bool, disable-captive-portal-popup: bool);
+}

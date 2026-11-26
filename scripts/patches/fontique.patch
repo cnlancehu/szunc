@@ -1,0 +1,13 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 5501270..96575b8 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -39,7 +39,7 @@ all-features = true
+ 
+ [features]
+ bytemuck = ["parlance/bytemuck"]
+-default = ["system"]
++default = ["std"]
+ fontconfig-dlopen = ["yeslogic-fontconfig-sys?/dlopen"]
+ libm = ["read-fonts/libm"]
+ std = [

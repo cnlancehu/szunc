@@ -1,0 +1,3 @@
+/scripts/toolchain/zig-cc text eol=lf
+/scripts/toolchain/zig-cxx text eol=lf
+/scripts/patches/*.patch text eol=lf

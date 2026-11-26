@@ -1,0 +1,41 @@
+import { LButton, LStatusIndicator, LText } from "@ui/components.slint";
+import { AppState, ConnectionStatus } from "@ui/state.slint";
+import { FontWeight, Palette, Size } from "@ui/style.slint";
+import { IconSet } from "@lucide";
+
+export component MainPage inherits VerticalLayout {
+    private property <ConnectionStatus> status: AppState.connection-status;
+    alignment: center;
+    cross-axis-alignment: center;
+    spacing: Size.spacing-lg;
+
+    HorizontalLayout {
+        alignment: center;
+        spacing: Size.spacing-base;
+        cross-axis-alignment: center;
+
+        LStatusIndicator {
+            color: root.status == ConnectionStatus.Online ? Palette.green
+                : root.status == ConnectionStatus.Offline ? Palette.red : Palette.gray3;
+            loading: AppState.network-check-in-progress;
+        }
+
+        LText {
+            text: root.status == ConnectionStatus.Online ? "在线"
+                : root.status == ConnectionStatus.Offline ? "离线" : "连接中";
+            font-size: Size.text-xl;
+            font-weight: FontWeight.semibold;
+            accessible-label: self.text + (AppState.network-check-in-progress && root.status != ConnectionStatus.Connecting ? "，正在检测" : "");
+            accessible-live-region: polite;
+        }
+    }
+
+    LButton {
+        text: "尝试重连";
+        icon: IconSet.RefreshCw;
+        radius: Size.radius-sm;
+        border-color: Palette.panel-border;
+        enabled: !AppState.network-check-in-progress;
+        clicked => { AppState.request-network-check(); }
+    }
+}

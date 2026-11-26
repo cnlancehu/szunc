@@ -1,0 +1,32 @@
+import { Canvas } from "@ui/window/canvas.slint";
+import { Size, FontWeight } from "@ui/style.slint";
+import { AppInfo, WindowState } from "@ui/state.slint";
+import { RootRouter } from "pages/router.slint";
+
+export * from "state.slint";
+export { Palette } from "@ui/style.slint";
+
+export component App inherits Window {
+    min-height: 350px;
+    min-width: 520px;
+
+    background: transparent;
+    no-frame: true;
+
+    default-font-family: "Poppins";
+    default-font-weight: FontWeight.regular;
+
+    title: AppInfo.name;
+
+    maximized <=> WindowState.maximized;
+    minimized <=> WindowState.minimized;
+
+    canvas := Canvas {
+        RootRouter {
+            x: Size.window-content-margin;
+            y: canvas.title-bar-height + Size.spacing-xs;
+            width: parent.width - 2 * self.x;
+            height: parent.height - self.y - 20px;
+        }
+    }
+}

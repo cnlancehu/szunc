@@ -1,0 +1,119 @@
+import { IconSet } from "@lucide";
+import {
+    LButtonBase,
+    LIcon,
+    LVerticalScrollView,
+    LStatusMessage,
+    LText,
+} from "@ui/components.slint";
+import { LogEntry, LogViewModel } from "@ui/logging.slint";
+import { Palette, Size, Transition } from "@ui/style.slint";
+
+component LogRow inherits VerticalLayout {
+    in property <LogEntry> entry;
+    private property <bool> expanded;
+    private property <string> summary: root.entry.message == "" ? root.entry.stage : root.entry.message;
+    accessible-role: list-item;
+
+    LButtonBase {
+        height: max(36px, line.preferred-height + 8px);
+        radius: Size.radius-sm;
+        border-width: 0px;
+        focus-color: Palette.focus;
+        background-color: root.expanded ? Palette.panel-inset : transparent;
+        background-color-hovered: Palette.panel-inset;
+        accessible-label: root.entry.time + " " + severity.text + " " + root.summary;
+        accessible-expanded: root.expanded;
+        clicked => { root.expanded = !root.expanded; }
+        animate height {
+            duration: Transition.duration-short;
+            easing: Transition.timing-function;
+        }
+
+        line := HorizontalLayout {
+            padding-left: 6px;
+            padding-right: 6px;
+            spacing: 8px;
+            cross-axis-alignment: center;
+
+            severity := LStatusMessage {
+                level: root.entry.level;
+                font-size: Size.text-sm;
+                width: self.preferred-width;
+                accessible-role: none;
+            }
+
+            LText {
+                text: root.entry.time;
+                font-size: Size.text-sm;
+                color: Palette.gray3;
+                wrap: no-wrap;
+                accessible-role: none;
+            }
+
+            LText {
+                text: root.summary;
+                font-size: Size.text-hs;
+                horizontal-stretch: 1;
+                min-width: 0px;
+                wrap: root.expanded ? char-wrap : no-wrap;
+                overflow: root.expanded ? clip : elide;
+                accessible-role: none;
+            }
+
+            LIcon {
+                icon: IconSet.ChevronRight;
+                size: Size.icon-sm;
+                stroke: Palette.gray3;
+                transform-rotation: root.expanded ? 90deg : 0deg;
+                animate transform-rotation {
+                    duration: Transition.duration-short;
+                    easing: Transition.timing-function;
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        height: root.expanded ? details.preferred-height : 0px;
+        opacity: root.expanded ? 1 : 0;
+        clip: true;
+        animate height, opacity {
+            duration: Transition.duration;
+            easing: Transition.timing-function;
+        }
+
+        details := VerticalLayout {
+            width: parent.width;
+            height: self.preferred-height;
+            padding: 6px;
+            spacing: 3px;
+            if root.entry.stage != "": LText {
+                text: root.entry.stage;
+                font-size: Size.text-sm;
+                color: Palette.gray3;
+                wrap: char-wrap;
+            }
+            if root.entry.file != "": LText {
+                text: root.entry.file + (root.entry.line > 0 ? ":" + root.entry.line : "");
+                font-size: Size.text-sm;
+                color: Palette.gray3;
+                wrap: char-wrap;
+            }
+        }
+    }
+}
+
+export component LogsPage inherits LVerticalScrollView {
+    content-padding-right: 14px;
+    accessible-role: list;
+
+    for entry in LogViewModel.entries: LogRow {
+        entry: entry;
+    }
+    if LogViewModel.entries.length == 0: LText {
+        text: "暂无日志";
+        color: Palette.gray3;
+        font-size: Size.text-hs;
+    }
+}

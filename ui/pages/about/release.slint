@@ -1,0 +1,175 @@
+import { IconSet } from "@lucide";
+import { ProgressIndicator } from "std-widgets.slint";
+import {
+    LButton,
+    LFilledButton,
+    LIcon,
+    LStatusIndicator,
+    LStatusMessage,
+    LText,
+} from "@ui/components.slint";
+import { LogLevel } from "@ui/logging.slint";
+import { AppInfo } from "@ui/state.slint";
+import { FontWeight, Palette, Size } from "@ui/style.slint";
+import { UpdateState, UpdateStatus } from "state.slint";
+
+export component UpdatePanel inherits VerticalLayout {
+    in property <bool> active;
+    callback open-release(string);
+    private property <UpdateStatus> status: UpdateState.status;
+    private property <bool> can-check: root.status == UpdateStatus.Idle
+        || root.status == UpdateStatus.Latest;
+    private property <bool> checking-or-verifying: root.status == UpdateStatus.Checking
+        || root.status == UpdateStatus.Verifying;
+    private property <bool> downloading: root.status == UpdateStatus.Downloading;
+    private property <bool> can-update: root.status == UpdateStatus.Available && UpdateState.can-install;
+    private property <string> release-page: UpdateState.release.github-release-page;
+    private property <length> version-width: max(0px, (root.width - Size.icon-base - 2 * Size.spacing-base) / 2);
+    private property <string> status-text: root.status == UpdateStatus.Checking ? "正在检查更新…"
+        : root.status == UpdateStatus.Latest ? "当前已是最新版本"
+        : root.downloading ? "正在下载更新"
+        : root.status == UpdateStatus.Verifying ? "正在验证签名"
+        : "";
+
+    vertical-stretch: 0;
+    cross-axis-alignment: center;
+    padding-top: Size.spacing-xs;
+    padding-bottom: Size.spacing-xs;
+    spacing: Size.spacing-base;
+    accessible-role: groupbox;
+    accessible-label: "软件更新";
+
+    if UpdateState.release.version != "": HorizontalLayout {
+        alignment: center;
+        spacing: Size.spacing-base;
+        cross-axis-alignment: center;
+        accessible-role: text;
+        accessible-label: "可从 " + AppInfo.version + " 更新到 " + UpdateState.release.version;
+        accessible-live-region: polite;
+
+        LText {
+            text: AppInfo.version;
+            font-size: Size.text-2xl;
+            color: Palette.gray3;
+            min-width: 0px;
+            max-width: root.version-width;
+            wrap: no-wrap;
+            overflow: elide;
+            accessible-role: none;
+        }
+
+        LIcon {
+            icon: IconSet.ArrowRight;
+            stroke: Palette.gray3;
+        }
+
+        LText {
+            text: UpdateState.release.version;
+            font-size: Size.text-2xl;
+            font-weight: FontWeight.semibold;
+            min-width: 0px;
+            max-width: root.version-width;
+            wrap: no-wrap;
+            overflow: elide;
+            accessible-role: none;
+        }
+    }
+
+    if root.status-text != "": HorizontalLayout {
+        alignment: center;
+        spacing: Size.spacing-sm;
+        cross-axis-alignment: center;
+
+        if root.checking-or-verifying: LStatusIndicator {
+            loading: true;
+            size: Size.icon-sm;
+            color: Palette.focus;
+        }
+
+        LText {
+            text: root.status-text;
+            color: Palette.gray3;
+            font-size: Size.text-hs;
+            accessible-live-region: polite;
+        }
+    }
+
+    if root.downloading: VerticalLayout {
+        width: min(root.width, 280px);
+        spacing: Size.spacing-xs;
+
+        ProgressIndicator {
+            height: Size.spacing-xs;
+            progress: UpdateState.progress.fraction;
+            indeterminate: !UpdateState.progress.has-total;
+            accessible-label: "下载进度";
+        }
+
+        HorizontalLayout {
+            spacing: Size.spacing-sm;
+
+            LText {
+                text: UpdateState.progress.downloaded-text;
+                color: Palette.gray3;
+                font-size: Size.text-sm;
+                horizontal-stretch: 1;
+            }
+
+            if UpdateState.progress.speed != "": LText {
+                text: UpdateState.progress.speed;
+                color: Palette.gray3;
+                font-size: Size.text-sm;
+            }
+        }
+    }
+
+    if root.can-update || root.release-page != "" || root.can-check: HorizontalLayout {
+        alignment: center;
+        spacing: Size.spacing-sm;
+        cross-axis-alignment: center;
+
+        if root.can-update: LFilledButton {
+            text: "下载更新";
+            height: Size.control-sm;
+            font-size: Size.text-hs;
+            primary-color: Palette.action;
+            enabled: root.active;
+            clicked => { UpdateState.install(); }
+        }
+
+        if root.release-page != "": LButton {
+            text: "查看发布页";
+            icon: IconSet.ArrowUpRight;
+            height: Size.control-sm;
+            font-size: Size.text-hs;
+            primary-color: Palette.gray3;
+            border-width: 0px;
+            background-color: transparent;
+            background-color-hovered: Palette.panel-inset;
+            focus-color: Palette.focus;
+            enabled: root.active;
+            clicked => { root.open-release(root.release-page); }
+        }
+
+        if root.can-check: LButton {
+            text: "检查更新";
+            icon: IconSet.RefreshCw;
+            height: Size.control-sm;
+            font-size: Size.text-hs;
+            primary-color: Palette.gray3;
+            border-width: 0px;
+            background-color: transparent;
+            background-color-hovered: Palette.panel-inset;
+            focus-color: Palette.focus;
+            enabled: root.active;
+            clicked => { UpdateState.check(); }
+        }
+    }
+
+    if UpdateState.feedback != "": LStatusMessage {
+        max-width: 340px;
+        text: UpdateState.feedback;
+        level: LogLevel.Error;
+        accessible-live-region: polite;
+    }
+}

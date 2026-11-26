@@ -1,0 +1,93 @@
+import { Icon } from "@lucide";
+import { LButton } from "@ui/components.slint";
+import { Palette, Size, Transition } from "@ui/style.slint";
+import { WindowState } from "@ui/window/state.slint";
+
+export enum TabId { Overview, Settings, Logs, About }
+
+export struct TabItem {
+    id: TabId,
+    label: string,
+    icon: Icon,
+}
+
+component PageTab inherits LButton {
+    in property <bool> selected;
+    in property <bool> bar-active;
+    private property <bool> active-selection: root.selected && root.bar-active;
+    accessible-role: tab;
+    accessible-item-selected: root.selected;
+    tab-stop: root.active-selection;
+    height: 36px;
+    radius: Size.radius-sm;
+    border-width: 0px;
+    background-color: transparent;
+    background-color-hovered: Palette.panel-inset;
+    text-color: root.selected ? Palette.gray1 : Palette.gray3;
+    icon-color: root.text-color;
+    focus-color: Palette.focus;
+
+    function focus-when-selected() {
+        if root.active-selection { root.focus(); }
+    }
+
+    init => { root.focus-when-selected(); }
+    changed active-selection => { root.focus-when-selected(); }
+}
+
+export component TabBar inherits FocusScope {
+    in property <bool> active;
+    in property <[TabItem]> tabs;
+    in-out property <int> current;
+    private property <length> tab-width: 88px;
+    private property <length> tab-step: root.tab-width + Size.spacing-xs;
+
+    height: 39px;
+    accessible-role: tab-list;
+    focus-on-click: false;
+    focus-on-tab-navigation: false;
+
+    capture-key-pressed(event) => {
+        if !root.active || root.tabs.length == 0
+            || (event.text != Key.LeftArrow && event.text != Key.RightArrow) {
+            return reject;
+        }
+        if !event.repeat {
+            let step = event.text == Key.RightArrow ? 1 : root.tabs.length - 1;
+            root.current = mod(root.current + step, root.tabs.length);
+        }
+        return accept;
+    }
+
+    for tab[i] in root.tabs: PageTab {
+        x: i * root.tab-step;
+        y: 0px;
+        width: root.tab-width;
+        text: tab.label;
+        icon: tab.icon;
+        selected: root.current == i;
+        bar-active: root.active;
+        clicked => {
+            if root.active { root.current = i; }
+        }
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Palette.panel-border;
+    }
+
+    Rectangle {
+        x: (root.tab-width - self.width) / 2 + root.current * root.tab-step;
+        y: parent.height - self.height;
+        width: root.tab-width - 24px;
+        height: 2px;
+        border-radius: 1px;
+        background: Palette.focus;
+        animate x {
+            duration: WindowState.opening ? 0ms : Transition.duration;
+            easing: Transition.timing-function;
+        }
+    }
+}

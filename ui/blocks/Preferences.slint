@@ -1,0 +1,97 @@
+import { LCheckBox, LNumberInput, LText } from "@ui/components.slint";
+import { AppState, AutoStartState } from "@ui/state.slint";
+import { Palette, Size } from "@ui/style.slint";
+
+export component TrayOption inherits LCheckBox {
+    text: "关闭窗口后留在系统托盘";
+}
+
+export component AutoStartOption inherits LCheckBox {
+    in property <bool> editable: true;
+
+    enabled: root.editable && AppState.auto-start-readable;
+    text: AppState.system-preferences.auto-start == AutoStartState.RequiresApproval
+        ? "登录时自动启动（请在系统设置的“登录项”中允许）"
+        : AppState.auto-start-readable ? "登录时自动启动" : "无法读取登录启动设置";
+}
+
+export component CaptivePortalOption inherits VerticalLayout {
+    in property <bool> enabled: true;
+    in-out property <bool> checked <=> toggle.checked;
+    forward-focus: toggle;
+    spacing: Size.spacing-xs;
+
+    toggle := LCheckBox {
+        text: "禁用 Windows 网络认证弹窗";
+        enabled: root.enabled && AppState.system-preferences.captive-portal-readable;
+    }
+
+    LText {
+        text: AppState.system-preferences.captive-portal-readable
+            ? "开启后，Windows 的主动联网探测将被全局禁用，从而抑制浏览器弹窗。修改需要管理员权限，重启后生效。"
+            : "无法读取 Windows 联网探测策略";
+        color: Palette.gray3;
+        font-size: Size.text-hs;
+    }
+}
+
+export component ReconnectOptions inherits VerticalLayout {
+    in property <bool> enabled: true;
+    in-out property <int> interval-seconds <=> interval-field.value;
+    in-out property <bool> network-events;
+    in-out property <bool> power-events;
+    forward-focus: interval-field;
+    spacing: Size.spacing-xs;
+
+    HorizontalLayout {
+        alignment: start;
+        cross-axis-alignment: center;
+        spacing: Size.spacing-base;
+
+        LText {
+            text: "定时检查";
+        }
+
+        interval-field := LNumberInput {
+            maximum: 3600;
+            enabled: root.enabled;
+            label: "每轮检查结束后等待的秒数，0 表示关闭定时检查";
+        }
+
+        LText {
+            text: "秒";
+        }
+
+        LText {
+            text: "（0 表示关闭）";
+            color: Palette.gray3;
+            font-size: Size.text-hs;
+        }
+    }
+
+    if AppState.supports-system-events: LCheckBox {
+        text: "网络状态变化时";
+        checked <=> root.network-events;
+        enabled: root.enabled;
+    }
+    if AppState.supports-system-events: LCheckBox {
+        text: "从睡眠唤醒时";
+        checked <=> root.power-events;
+        enabled: root.enabled;
+    }
+}
+
+export component RefreshSystemPreferences {
+    in property <bool> active;
+    visible: false;
+
+    changed active => {
+        if root.active { AppState.refresh-system-preferences(); }
+    }
+
+    Timer {
+        interval: 3s;
+        running: root.active && (Platform.os == windows || AppState.auto-start-available);
+        triggered => { AppState.refresh-system-preferences(); }
+    }
+}

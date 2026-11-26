@@ -1,0 +1,279 @@
+import { $ } from "bun";
+import { basename, join } from "node:path";
+import { appVersion } from "../project";
+import { artifacts, dist } from "./artifacts";
+import { createS3AssetStore } from "./s3";
+import { signArtifacts } from "./sign";
+
+const forgejoReleases =
+    "https://git.lance.hk/api/v1/repos/Lance/szunc-releases/releases";
+
+type ForgejoAsset = {
+    name: string;
+    size: number;
+    type?: "attachment" | "external";
+    browser_download_url: string;
+};
+
+type ForgejoRelease = {
+    id: number;
+    draft: boolean;
+    body: string;
+    assets: ForgejoAsset[];
+};
+
+export type ExternalAssetStore = {
+    url(tag: string, name: string): string;
+    upload(tag: string, path: string): Promise<string>;
+};
+
+async function digest(path: string) {
+    const hash = new Bun.CryptoHasher("sha256");
+    for await (const chunk of Bun.file(path).stream()) hash.update(chunk);
+    return hash.digest("hex");
+}
+
+async function uploadGitHubAsset(
+    uploadUrl: string,
+    token: string,
+    path: string,
+) {
+    const url = new URL(uploadUrl.split("{", 1)[0]!);
+    if (url.origin !== "https://uploads.github.com") {
+        throw new Error(`Unexpected GitHub asset upload origin: ${url.origin}`);
+    }
+    const name = basename(path);
+    url.searchParams.set("name", name);
+    const upload = () =>
+        fetch(url, {
+            method: "POST",
+            headers: {
+                Accept: "application/vnd.github+json",
+                Authorization: `Bearer ${token}`,
+                "Content-Type": "application/octet-stream",
+                "X-GitHub-Api-Version": "2022-11-28",
+            },
+            body: Bun.file(path),
+            redirect: "error",
+            signal: AbortSignal.timeout(120_000),
+        });
+
+    let response = await upload();
+    // Retry 404s from the uploads endpoint while the draft becomes visible.
+    for (const delay of [1_000, 3_000, 7_000]) {
+        if (response.status !== 404) break;
+        await response.body?.cancel();
+        await Bun.sleep(delay);
+        response = await upload();
+    }
+    if (!response.ok) {
+        throw new Error(
+            `GitHub upload failed for ${name} (HTTP ${response.status}): ${await response.text()}`,
+        );
+    }
+    await response.body?.cancel();
+}
+
+async function publishGitHubDraft(
+    tag: string,
+    repo: string,
+    commit: string,
+    token: string,
+    prerelease: boolean,
+    downloads: string[],
+) {
+    let current =
+        await $`gh release view ${tag} --repo ${repo} --json isDraft,assets,uploadUrl`
+            .quiet()
+            .nothrow();
+    if (current.exitCode !== 0) {
+        const error = current.stderr.toString().trim();
+        if (error !== "release not found") {
+            throw new Error(
+                `Unable to look up GitHub release ${tag}: ${error}`,
+            );
+        }
+        current =
+            await $`gh api --method POST repos/${repo}/releases -f tag_name=${tag} -f target_commitish=${commit} -f name=${tag} -F draft=true -F prerelease=${String(prerelease)} -F generate_release_notes=true --jq '{isDraft: .draft, assets: .assets, uploadUrl: .upload_url}'`.quiet();
+    }
+
+    const github = current.json() as {
+        isDraft: boolean;
+        uploadUrl: string;
+        assets: { name: string; digest: string }[];
+    };
+    const expected = new Map(downloads.map((path) => [basename(path), path]));
+    if (!github.isDraft) {
+        throw new Error(`GitHub release ${tag} is already published`);
+    }
+    for (const asset of github.assets) {
+        const path = expected.get(asset.name);
+        if (!path || asset.digest !== `sha256:${await digest(path)}`) {
+            throw new Error(
+                `Unexpected asset on GitHub draft ${tag}: ${asset.name}`,
+            );
+        }
+        expected.delete(asset.name);
+    }
+    for (const path of expected.values()) {
+        await uploadGitHubAsset(github.uploadUrl, token, path);
+    }
+}
+
+export async function publishForgejo(
+    tag: string,
+    token: string,
+    prerelease: boolean,
+    files: string[],
+    marker: string,
+    storage?: ExternalAssetStore,
+) {
+    async function forgejo(path: string, init?: RequestInit) {
+        const headers = new Headers(init?.headers);
+        headers.set("Authorization", `token ${token}`);
+        headers.set("Accept", "application/json");
+        return fetch(forgejoReleases + path, {
+            ...init,
+            headers,
+            redirect: "error",
+            signal: AbortSignal.timeout(120_000),
+        });
+    }
+
+    async function check(response: Response) {
+        if (!response.ok) {
+            throw new Error(
+                `Forgejo returned HTTP ${response.status}: ${await response.text()}`,
+            );
+        }
+        return response;
+    }
+
+    const json = { "Content-Type": "application/json" };
+    let response = await forgejo(`/tags/${encodeURIComponent(tag)}`);
+    if (response.status === 404) {
+        // Publish after all attachments are ready for the updater.
+        response = await forgejo("", {
+            method: "POST",
+            headers: json,
+            body: JSON.stringify({
+                tag_name: tag,
+                name: tag,
+                body: marker,
+                draft: true,
+                prerelease,
+            }),
+        });
+    }
+    const release = (await (await check(response)).json()) as ForgejoRelease;
+    if (!release.body?.includes(marker)) {
+        throw new Error(`Forgejo release ${tag} belongs to a different build`);
+    }
+
+    for (const path of files) {
+        const name = basename(path);
+        const file = Bun.file(path);
+        const existing = release.assets.find((asset) => asset.name === name);
+        if (existing) {
+            const matches = storage
+                ? existing.type === "external" &&
+                  existing.browser_download_url === storage.url(tag, name)
+                : existing.type !== "external" && existing.size === file.size;
+            if (!matches) {
+                throw new Error(
+                    `Existing Forgejo attachment does not match the selected storage or file: ${name}`,
+                );
+            }
+            continue;
+        }
+        if (!release.draft) {
+            throw new Error(`Published Forgejo release is missing ${name}`);
+        }
+        const body = new FormData();
+        if (storage) {
+            body.set("external_url", await storage.upload(tag, path));
+        } else {
+            body.set("attachment", file, name);
+        }
+        const query = new URLSearchParams({ name });
+        await check(
+            await forgejo(`/${release.id}/assets?${query}`, {
+                method: "POST",
+                body,
+            }),
+        );
+    }
+
+    if (release.draft) {
+        await check(
+            await forgejo(`/${release.id}`, {
+                method: "PATCH",
+                headers: json,
+                body: JSON.stringify({ draft: false }),
+            }),
+        );
+    }
+}
+
+export async function release() {
+    const { FORGEJO_TOKEN, GH_TOKEN, GITHUB_REPOSITORY, GITHUB_SHA } =
+        process.env;
+    if (!FORGEJO_TOKEN || !GH_TOKEN || !GITHUB_REPOSITORY || !GITHUB_SHA) {
+        throw new Error(
+            "Release requires FORGEJO_TOKEN and GitHub Actions credentials",
+        );
+    }
+
+    const storageMode = process.env.FORGEJO_ASSET_STORAGE || "forgejo";
+    if (storageMode !== "forgejo" && storageMode !== "s3") {
+        throw new Error(`Unknown Forgejo asset storage: ${storageMode}`);
+    }
+    const storage = storageMode === "s3" ? createS3AssetStore() : undefined;
+
+    const version = await appVersion();
+    const tag =
+        process.env.GITHUB_REF_TYPE === "tag"
+            ? process.env.GITHUB_REF_NAME
+            : version;
+    if (!tag || tag.replace(/^v/, "") !== version) {
+        throw new Error(`Tag ${tag} does not match Cargo version ${version}`);
+    }
+    const prerelease = version.split("+", 1)[0]!.includes("-");
+
+    const targets = Object.values(artifacts).flatMap(Object.values);
+    const downloads = targets.map(({ download }) => join(dist, download));
+    const names = targets.flatMap(({ download, update }) =>
+        update ? [download, update] : [download],
+    );
+    const files = [...new Set(names)].map((name) => join(dist, name));
+    for (const path of files) {
+        if (!(await Bun.file(path).exists())) {
+            throw new Error(`Missing release artifact: ${path}`);
+        }
+    }
+    await signArtifacts(files);
+    const signatures = files.map((path) => `${path}.sig`);
+
+    // The signatures identify the exact artifacts on a release job retry.
+    const releaseHash = new Bun.CryptoHasher("sha256").update(GITHUB_SHA);
+    for (const path of signatures)
+        releaseHash.update(await Bun.file(path).bytes());
+    const marker = `<!-- szunc-release: ${releaseHash.digest("hex")} -->`;
+
+    await publishGitHubDraft(
+        tag,
+        GITHUB_REPOSITORY,
+        GITHUB_SHA,
+        GH_TOKEN,
+        prerelease,
+        downloads,
+    );
+    await publishForgejo(
+        tag,
+        FORGEJO_TOKEN,
+        prerelease,
+        [...files, ...signatures],
+        marker,
+        storage,
+    );
+}

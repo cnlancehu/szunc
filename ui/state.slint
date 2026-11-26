@@ -1,0 +1,50 @@
+import { Config } from "config.slint";
+
+export { Config }
+export {
+    ResizeDirection,
+    WindowActions,
+    WindowState,
+} from "window/state.slint";
+export { LogLevel, LogEntry, LogViewModel } from "logging.slint";
+export { SetupState } from "pages/initialize/state.slint";
+export { SettingsState } from "pages/settings/state.slint";
+export {
+    NewVersion,
+    UpdateProgress,
+    UpdateState,
+    UpdateStatus,
+} from "pages/about/state.slint";
+export { SaveFeedback, SaveStatus } from "save-feedback.slint";
+
+export enum Page { Starting, Setup, Home, ConfigError }
+export enum ConnectionStatus { Connecting, Online, Offline }
+export enum AutoStartState { Unavailable, Unreadable, Disabled, Enabled, RequiresApproval }
+export struct SystemPreferences {
+    initialized: bool,
+    auto-start: AutoStartState,
+    captive-portal-readable: bool,
+    captive-portal-disabled: bool,
+}
+
+export global AppInfo {
+    out property <string> name: "SZU Net Client";
+    in property <string> version;
+}
+
+export global AppState {
+    in property <Page> page: Page.Starting;
+    in property <Config> config;
+    in property <string> config-error;
+    in property <ConnectionStatus> connection-status: ConnectionStatus.Connecting;
+    in property <bool> network-check-in-progress;
+    in property <SystemPreferences> system-preferences;
+    out property <bool> auto-start-available: system-preferences.auto-start != AutoStartState.Unavailable;
+    out property <bool> auto-start-readable: auto-start-available
+        && system-preferences.auto-start != AutoStartState.Unreadable;
+    out property <bool> auto-start-enabled: system-preferences.auto-start == AutoStartState.Enabled
+        || system-preferences.auto-start == AutoStartState.RequiresApproval;
+    out property <bool> supports-system-events: Platform.os == windows || Platform.os == macos;
+    callback request-network-check();
+    callback refresh-system-preferences();
+}

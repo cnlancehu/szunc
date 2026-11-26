@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDisplayName</key>
+    <string>SZU Net Client</string>
+    <key>CFBundleExecutable</key>
+    <string>szunc</string>
+    <key>CFBundleIconFile</key>
+    <string>szunc.icns</string>
+    <key>CFBundleIdentifier</key>
+    <string>hk.lance.szunc</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>SZU Net Client</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>__VERSION__</string>
+    <key>CFBundleVersion</key>
+    <string>__VERSION__</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>__MINIMUM_SYSTEM_VERSION__</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+</dict>
+</plist>

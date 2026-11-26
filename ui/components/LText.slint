@@ -1,0 +1,16 @@
+import { FontWeight, Palette, Transition, Size } from "@ui/style.slint";
+
+export component LText inherits Text {
+    vertical-alignment: center;
+
+    color: Palette.gray1;
+    font-size: Size.text-base;
+    font-weight: FontWeight.regular;
+
+    wrap: word-wrap;
+
+    animate color, opacity {
+        duration: Transition.duration;
+        easing: Transition.timing-function;
+    }
+}

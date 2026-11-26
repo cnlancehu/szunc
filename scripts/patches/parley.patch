@@ -1,0 +1,13 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index eab26d3..a5000f7 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -45,7 +45,7 @@ bytemuck = [
+     "parley_engine/bytemuck",
+ ]
+ complex-scripts = ["parley_engine/complex-scripts"]
+-default = ["system"]
++default = ["std"]
+ libm = [
+     "fontique/libm",
+     "parley_engine/libm",

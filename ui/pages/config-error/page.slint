@@ -1,0 +1,30 @@
+import {
+    LVerticalScrollView,
+    LStatusMessage,
+    LText,
+} from "@ui/components.slint";
+import { LogLevel } from "@ui/logging.slint";
+import { AppState } from "@ui/state.slint";
+import { FontWeight, Palette, Size } from "@ui/style.slint";
+
+export component ConfigErrorPage inherits LVerticalScrollView {
+    spacing: Size.spacing-base;
+
+    LStatusMessage {
+        level: LogLevel.Error;
+        text: "无法打开配置文件";
+        font-size: Size.text-2xl;
+        font-weight: FontWeight.semibold;
+    }
+
+    LText {
+        text: AppState.config-error;
+        wrap: char-wrap;
+    }
+
+    LText {
+        text: "请检查上面的配置文件路径和读取权限后重新打开";
+        color: Palette.gray3;
+        font-size: Size.text-hs;
+    }
+}

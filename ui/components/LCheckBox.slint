@@ -1,0 +1,63 @@
+import { Palette, Size, FontWeight } from "@ui/style.slint";
+import { LButtonBase } from "LButtonBase.slint";
+import { LRectangle } from "LRectangle.slint";
+import { LIcon } from "LIcon.slint";
+import { LText } from "LText.slint";
+
+import { IconSet } from "@lucide";
+
+export component LCheckBox inherits LButtonBase {
+    in property <string> text;
+    in property <length> font-size: Size.text-base;
+    in property <int> font-weight: FontWeight.regular;
+    primary-color: Palette.blue;
+    in-out property <bool> checked;
+    clicked => { root.checked = !root.checked; }
+    draw-focus-ring: false;
+
+    min-height: 30px;
+    preferred-height: self.min-height;
+    horizontal-stretch: 1;
+    radius: Size.radius-md;
+    background-color: transparent;
+    background-color-hovered: transparent;
+    border-width: root.keyboard-focused ? 2px : 0px;
+    border-color: Palette.focus;
+
+    accessible-role: checkbox;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked <=> root.checked;
+
+    HorizontalLayout {
+        alignment: start;
+        cross-axis-alignment: center;
+        spacing: Size.spacing-base;
+        padding: 7px;
+
+        LRectangle {
+            width: Size.icon-base;
+            height: self.width;
+            border-radius: Size.radius-sm;
+            border-width: Size.stroke-sm;
+            border-color: root.checked ? root.primary-color : (root.hovered ? Palette.gray2 : Palette.gray4);
+            background: root.checked
+                ? root.primary-color.transparentize(root.pressed ? 0.3 : root.hovered ? 0.15 : 0)
+                : (root.hovered ? Palette.gray6 : transparent);
+
+            LIcon {
+                size: Size.icon-hs;
+                icon: IconSet.Check;
+                stroke: Palette.gray1-dark;
+                opacity: root.checked ? 1 : 0;
+            }
+        }
+
+        if root.text != "": LText {
+            text: root.text;
+            font-size: root.font-size;
+            font-weight: root.font-weight;
+            accessible-role: none;
+        }
+    }
+}

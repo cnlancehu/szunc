@@ -1,0 +1,23 @@
+export enum UpdateStatus { Idle, Checking, Latest, Available, Downloading, Verifying }
+
+export struct NewVersion {
+    version: string,
+    github-release-page: string,
+}
+
+export struct UpdateProgress {
+    downloaded-text: string,
+    speed: string,
+    fraction: float,
+    has-total: bool,
+}
+
+export global UpdateState {
+    in property <UpdateStatus> status;
+    in property <NewVersion> release;
+    in property <UpdateProgress> progress;
+    in property <string> feedback;
+    in property <bool> can-install;
+    callback check();
+    callback install();
+}

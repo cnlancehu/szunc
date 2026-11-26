@@ -1,0 +1,16 @@
+import { ReconnectOptions } from "@ui/blocks/Preferences.slint";
+import { Config } from "@ui/config.slint";
+import { StepPane } from "../StepPane.slint";
+
+export component ConfigureReconnect inherits StepPane {
+    in-out property <Config> config;
+    title: "自动重连";
+    focus-content => { options.focus(); }
+
+    options := ReconnectOptions {
+        interval-seconds <=> root.config.reconnect-interval-seconds;
+        network-events <=> root.config.trigger-network-events;
+        power-events <=> root.config.trigger-power-events;
+        enabled: root.interactive;
+    }
+}

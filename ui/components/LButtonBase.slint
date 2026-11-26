@@ -1,0 +1,70 @@
+import { Palette, Size } from "@ui/style.slint";
+import { WindowState } from "@ui/window/state.slint";
+import { LRectangle } from "LRectangle.slint";
+
+export component LButtonBase inherits LRectangle {
+    in property <bool> enabled: true;
+    in property <bool> tab-stop: true;
+    in property <bool> draw-focus-ring: true;
+    in property <brush> primary-color: Palette.gray3;
+    in property <brush> background-color: primary-color.transparentize(0.94);
+    in property <brush> background-color-hovered: primary-color.transparentize(0.82);
+    in property <brush> focus-color: Palette.gray1;
+    in property <length> radius: Size.radius-2xl;
+    out property <bool> has-focus: keys.has-focus;
+    out property <bool> hovered: pointer.has-hover;
+    out property <bool> pressed: pointer.pressed;
+    out property <bool> keyboard-focused: root.has-focus && root.enabled && WindowState.keyboard-input;
+
+    callback clicked;
+
+    accessible-role: button;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    forward-focus: keys;
+
+    background: root.hovered ? root.background-color-hovered : root.background-color;
+    border-radius: root.radius;
+    border-color: root.primary-color;
+    border-width: 1px;
+    preferred-height: 38px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    clip: true;
+    opacity: root.enabled ? 1 : 0.5;
+
+    @children
+
+    pointer := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            keys.focus();
+            root.clicked();
+        }
+    }
+
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        enabled: root.enabled;
+        focus-on-click: false;
+        focus-on-tab-navigation: root.tab-stop;
+        key-pressed(event) => {
+            if event.text == Key.Space || event.text == Key.Return {
+                if !event.repeat { root.clicked(); }
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    if root.draw-focus-ring && root.keyboard-focused: Rectangle {
+        x: 3px;
+        y: 3px;
+        width: parent.width - 6px;
+        height: parent.height - 6px;
+        border-width: 2px;
+        border-radius: max(0px, root.radius - 3px);
+        border-color: root.focus-color;
+    }
+}

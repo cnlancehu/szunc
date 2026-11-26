@@ -1,0 +1,32 @@
+import {
+    LVerticalScrollView,
+    LStatusMessage,
+    LText,
+} from "@ui/components.slint";
+import { SlidePane } from "@ui/components/PageStack.slint";
+import { LogLevel } from "@ui/logging.slint";
+import { SaveFeedback, SaveStatus } from "@ui/save-feedback.slint";
+import { FontWeight, Size } from "@ui/style.slint";
+
+export component SettingsHeading inherits LText {
+    font-size: Size.text-xl;
+    font-weight: FontWeight.semibold;
+}
+
+export component SettingsPane inherits SlidePane {
+    in property <SaveFeedback> save-feedback;
+
+    LVerticalScrollView {
+        content-padding-right: Size.spacing-lg;
+        spacing: Size.spacing-lg;
+
+        @children
+
+        if root.selected && root.save-feedback.message != "": LStatusMessage {
+            text: root.save-feedback.message;
+            level: root.save-feedback.status == SaveStatus.Failed ? LogLevel.Error : LogLevel.Info;
+            accessible-live-region: polite;
+            init => { self.ensure-visible(ScrollBehavior.instant); }
+        }
+    }
+}

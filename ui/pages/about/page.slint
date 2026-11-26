@@ -1,0 +1,161 @@
+import { Icon, IconSet } from "@lucide";
+import { BrandIconSet } from "@ui/assets/brand-icons.slint";
+import {
+    LButtonBase,
+    LIcon,
+    LVerticalScrollView,
+    LStatusMessage,
+    LText,
+} from "@ui/components.slint";
+import { AppInfo, AppState, ConnectionStatus, LogLevel } from "@ui/state.slint";
+import { FontWeight, Palette, Size } from "@ui/style.slint";
+import { UpdatePanel } from "release.slint";
+import { UpdateState, UpdateStatus } from "state.slint";
+
+component AboutLink inherits LButtonBase {
+    in property <string> label;
+    in property <string> address;
+    in property <Icon> icon;
+    in property <float> icon-stroke-width: 2;
+    private property <color> foreground: root.hovered || root.keyboard-focused
+        ? Palette.gray1 : Palette.gray3;
+
+    height: Size.control-sm;
+    radius: Size.radius-2xl;
+    border-width: 0px;
+    background-color: transparent;
+    background-color-hovered: Palette.panel-inset;
+    focus-color: Palette.focus;
+    accessible-label: root.label;
+
+    changed has-focus => {
+        if root.has-focus { self.ensure-visible(ScrollBehavior.instant); }
+    }
+
+    HorizontalLayout {
+        padding-left: Size.spacing-base;
+        padding-right: Size.spacing-base;
+        spacing: Size.spacing-sm;
+        cross-axis-alignment: center;
+
+        LIcon {
+            icon: root.icon;
+            size: Size.icon-sm;
+            stroke: root.foreground;
+            stroke-width: root.icon-stroke-width;
+        }
+
+        LText {
+            text: root.label;
+            font-size: Size.text-hs;
+            color: root.foreground;
+            wrap: no-wrap;
+            accessible-role: none;
+        }
+    }
+}
+
+export component AboutPage inherits LVerticalScrollView {
+    in property <bool> active;
+    private property <string> feedback;
+    content-padding-right: Size.spacing-lg;
+    spacing: Size.spacing-lg;
+
+    function open(target: string) {
+        root.feedback = Platform.open-url(target) ? "" : "打开失败，请检查系统的默认应用。";
+    }
+
+    VerticalLayout {
+        cross-axis-alignment: center;
+        spacing: Size.spacing-sm;
+
+        LText {
+            text: AppInfo.name;
+            font-size: Size.text-2xl;
+            font-weight: FontWeight.semibold;
+            horizontal-alignment: center;
+        }
+
+        HorizontalLayout {
+            LText {
+                text: "" + AppInfo.version + " by ";
+                color: Palette.gray1;
+                font-size: Size.text-xl;
+                horizontal-alignment: center;
+            }
+
+            TouchArea {
+                HorizontalLayout {
+                    Image {
+                        source: @image-url("../../assets/lance.png");
+                        width: Size.icon-xl;
+                        height: Size.icon-xl;
+                    }
+
+                    LText {
+                        text: " Lance";
+                        color: Palette.gray1;
+                        font-size: Size.text-xl;
+                        horizontal-alignment: center;
+                    }
+                }
+
+                clicked => {
+                    Platform.open-url("https://lance.hk/");
+                }
+            }
+        }
+    }
+
+    if AppState.connection-status == ConnectionStatus.Online
+        || UpdateState.status != UpdateStatus.Idle
+        || UpdateState.feedback != "": UpdatePanel {
+        active: root.active;
+        open-release(target) => { root.open(target); }
+    }
+
+    HorizontalLayout {
+        alignment: center;
+        spacing: Size.spacing-xs;
+
+        AboutLink {
+            label: "文档";
+            address: "https://lance.hk/szunc";
+            icon: IconSet.BookOpen;
+            enabled: root.active;
+            clicked => { root.open(self.address); }
+        }
+
+        AboutLink {
+            label: "GitHub";
+            address: "https://github.com/cnlancehu/szunc";
+            icon: BrandIconSet.Github;
+            icon-stroke-width: 0;
+            enabled: root.active;
+            clicked => { root.open(self.address); }
+        }
+
+        AboutLink {
+            label: "Issues";
+            address: "https://github.com/cnlancehu/szunc/issues";
+            icon: IconSet.CircleDot;
+            enabled: root.active;
+            clicked => { root.open(self.address); }
+        }
+
+        AboutLink {
+            label: "联系 Lance";
+            address: "https://lance.hk/contact/";
+            icon: IconSet.MessageCircle;
+            enabled: root.active;
+            clicked => { root.open(self.address); }
+        }
+    }
+
+    if root.feedback != "": LStatusMessage {
+        level: LogLevel.Error;
+        text: root.feedback;
+        accessible-live-region: polite;
+        init => { self.ensure-visible(ScrollBehavior.instant); }
+    }
+}

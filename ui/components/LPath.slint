@@ -1,0 +1,11 @@
+import { Palette, Transition } from "@ui/style.slint";
+
+export component LPath inherits Path {
+    stroke-line-cap: round;
+    stroke-line-join: round;
+
+    animate stroke, fill, opacity {
+        duration: Transition.duration;
+        easing: Transition.timing-function;
+    }
+}

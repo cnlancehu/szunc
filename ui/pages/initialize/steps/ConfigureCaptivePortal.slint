@@ -1,0 +1,12 @@
+import { CaptivePortalOption } from "@ui/blocks/Preferences.slint";
+import { StepPane } from "../StepPane.slint";
+
+export component ConfigureCaptivePortal inherits StepPane {
+    in-out property <bool> checked <=> popup.checked;
+    title: "Windows 网络认证弹窗";
+    forward-focus: popup;
+
+    popup := CaptivePortalOption {
+        enabled: root.interactive;
+    }
+}

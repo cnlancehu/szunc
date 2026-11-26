@@ -1,0 +1,49 @@
+import { LRectangle } from "LRectangle.slint";
+import { LPath } from "LPath.slint";
+import { Size } from "@ui/style.slint";
+
+export component LStatusIndicator {
+    in property <bool> loading;
+    in property <length> size: Size.icon-base;
+    in property <brush> color;
+    width: root.size;
+    height: root.size;
+    accessible-role: none;
+
+    private property <duration> clock: root.loading || ring.opacity > 0 ? animation-tick() : 0ms;
+    private property <float> cycles: mod(root.clock, 5600ms) / 1400ms;
+    private property <float> phase: root.cycles - floor(root.cycles);
+    pure function smooth(value: float) -> float {
+        let t = clamp(value, 0, 1);
+        return t * t * (3 - 2 * t);
+    }
+    private property <float> tail: root.smooth(root.phase * 2 - 1);
+    private property <float> sweep: 1.0 / 12 + 0.75 * (root.smooth(root.phase * 2) - root.tail);
+    private property <float> turns: mod(root.clock, 2000ms) / 2000ms + 0.75 * (floor(root.cycles) + root.tail);
+
+    LRectangle {
+        border-radius: root.size / 2;
+        background: root.color;
+        opacity: root.loading ? 0 : 1;
+    }
+
+    ring := LPath {
+        width: 20px;
+        height: self.width;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        transform-scale: root.size / self.width;
+        transform-rotation: 360deg * root.turns;
+        viewbox-width: 48;
+        viewbox-height: 48;
+        commands: "M 24 0 A 24 24 0 0 1 24 48 A 24 24 0 0 1 24 0 Z";
+        fill: transparent;
+        stroke: root.color;
+        stroke-width: Size.stroke-base;
+        private property <length> circumference: (self.width - self.stroke-width) * 3.14159265;
+        // Each literal dash spans the whole circle. Its offset controls the visible arc.
+        stroke-dash-array: [64px, 64px];
+        stroke-dash-offset: 64px - self.circumference * root.sweep;
+        opacity: root.loading ? 1 : 0;
+    }
+}

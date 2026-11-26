@@ -1,0 +1,37 @@
+import { PageStack, SlidePane } from "@ui/components/PageStack.slint";
+import { AppState, Page, WindowState } from "@ui/state.slint";
+import { Transition } from "@ui/style.slint";
+
+import { AppPages } from "app.slint";
+import { ConfigErrorPage } from "config-error/page.slint";
+import { InitializePage } from "initialize/page.slint";
+
+export component RootRouter inherits PageStack {
+    private property <bool> show-home: AppState.page == Page.Home;
+    private property <bool> show-setup: AppState.page == Page.Setup
+        || (root.show-home && !WindowState.opening && root.moving);
+    current: root.show-home ? 1 : 0;
+    opacity: WindowState.opening ? 0 : 1;
+    animate opacity {
+        duration: WindowState.opening ? 0ms : Transition.duration-long;
+        easing: Transition.timing-function;
+    }
+
+    if root.show-setup: SlidePane {
+        index: 0;
+        transition: root.transition;
+
+        InitializePage {
+            active: AppState.page == Page.Setup;
+        }
+    }
+    if root.show-home: SlidePane {
+        index: 1;
+        transition: root.transition;
+
+        AppPages {
+            active: parent.interactive;
+        }
+    }
+    if AppState.page == Page.ConfigError: ConfigErrorPage { }
+}

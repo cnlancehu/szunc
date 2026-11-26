@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+
+zig="${CARGO_ZIGBUILD_ZIG_PATH:-zig}"
+
+# GN probes Clang with --version, which Zig forwards without rewriting -target.
+if [[ $# -eq 1 && $1 == --version ]]; then
+    exec "$zig" cc --version
+fi
+
+args=()
+
+for arg in "$@"; do
+    case "$arg" in
+        --target=*) ;;
+        *) args+=("$arg") ;;
+    esac
+done
+
+exec "$zig" cc -target "$SKIA_ZIG_TARGET" "${args[@]}"

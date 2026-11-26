@@ -1,0 +1,8 @@
+import { Palette, Transition } from "@ui/style.slint";
+
+export component LRectangle inherits Rectangle {
+    animate background, opacity {
+        duration: Transition.duration;
+        easing: Transition.timing-function;
+    }
+}

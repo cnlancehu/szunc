@@ -1,0 +1,138 @@
+diff --git a/build.rs b/build.rs
+--- a/build.rs
++++ b/build.rs
+@@ -110,7 +110,20 @@ fn main() -> Result<(), io::Error> {
+         let build_skia = true;
+
+         #[cfg(feature = "binary-cache")]
+-        let build_skia = build_support::binary_cache::try_prepare_download(&binaries_config);
++        let (build_skia, ci_cache) = if cargo::env_var("CI").as_deref() == Some("true") {
++            let cache = cargo::env_var("SKIA_CI_CACHE_DIR").map(|dir| {
++                std::path::Path::new(&dir).join(binaries_config.key(env!("CARGO_PKG_VERSION")))
++            });
++            let cached = cache.as_deref().is_some_and(|path| {
++                path.is_dir() && binaries_config.import(path, true).is_ok()
++            });
++            if cached {
++                println!("Reusing cached Skia binaries");
++            }
++            (!cached, cache)
++        } else {
++            (build_support::binary_cache::try_prepare_download(&binaries_config), None)
++        };
+
+         //
+         // full build?
+@@ -148,6 +161,13 @@ fn main() -> Result<(), io::Error> {
+                     .as_ref()
+                     .map(AsRef::as_ref),
+             );
++
++            #[cfg(feature = "binary-cache")]
++            if let Some(path) = ci_cache {
++                if let Err(error) = binaries_config.export(&path) {
++                    cargo::warning(format!("Unable to cache Skia binaries: {error}"));
++                }
++            }
+         }
+     };
+
+diff --git a/build_support/platform/linux.rs b/build_support/platform/linux.rs
+index 119d3a4..8012110 100644
+--- a/build_support/platform/linux.rs
++++ b/build_support/platform/linux.rs
+@@ -12,6 +12,16 @@ impl PlatformDetails for Linux {
+ 
+     fn gn_args(&self, config: &BuildConfiguration, builder: &mut GnArgsBuilder) {
+         generic::gn_args(config, builder);
++        if cargo::env_var("CI").as_deref() == Some("true") {
++            builder.arg("skia_use_fontconfig", no());
++            builder.arg("skia_enable_fontmgr_fontconfig", no());
++            builder.arg("skia_enable_fontmgr_FontConfigInterface", no());
++            builder.arg("skia_enable_fontmgr_custom_directory", no());
++            if config.target.architecture == "x86_64" {
++                // Keep Skia's warning suppression for the x86 raster pipeline.
++                builder.cflag("-Wno-psabi");
++            }
++        }
+         // This makes it possible for clang++ to locate the C++ includes when using a
+         // host clang with multi-arch cross packages. Skip when a Yocto SDK is in use
+         // (SDKTARGETSYSROOT set): the SDK's cc/cxx already specify a vendor-qualified
+@@ -22,11 +32,16 @@ impl PlatformDetails for Linux {
+         }
+ 
+         let target = &config.target;
+-        builder.cflags(flags(target));
++        if cargo::env_var("SKIA_ZIG_TARGET").is_none() {
++            builder.cflags(flags(target));
++        }
+     }
+ 
+     fn bindgen_args(&self, target: &Target, builder: &mut BindgenArgsBuilder) {
+-        builder.args(flags(target))
++        // cargo-zigbuild already supplies the target's include paths to bindgen.
++        if cargo::env_var("SKIA_ZIG_TARGET").is_none() {
++            builder.args(flags(target));
++        }
+     }
+ 
+     fn link_libraries(&self, features: &Features) -> Vec<String> {
+@@ -43,7 +58,9 @@ pub fn link_libraries(features: &Features) -> Vec<String> {
+     if !features[feature::EMBED_FREETYPE] {
+         add_pkg_config_libs(&mut libs, "freetype2", &["freetype"]);
+     }
+-    add_pkg_config_libs(&mut libs, "fontconfig", &["fontconfig"]);
++    if cargo::env_var("CI").as_deref() != Some("true") {
++        add_pkg_config_libs(&mut libs, "fontconfig", &["fontconfig"]);
++    }
+ 
+     if features[feature::GL] {
+         if features[feature::EGL] {
+diff --git a/build_support/skia_bindgen.rs b/build_support/skia_bindgen.rs
+--- a/build_support/skia_bindgen.rs
++++ b/build_support/skia_bindgen.rs
+@@ -200,6 +200,13 @@ pub fn generate_bindings(
+     }
+
+     let mut cc_build = Build::new();
++    if target.system == "linux" && cargo::env_var("SKIA_ZIG_TARGET").is_some() {
++        if let Some(cxx) = cargo::env_var("CLANGCXX") {
++            cc_build.compiler(cxx);
++        }
++        // Use the Zig include paths passed by cargo-zigbuild to libclang.
++        builder = builder.detect_include_paths(false);
++    }
+
+     for source in &build.binding_sources {
+         cc_build.file(source);
+@@ -219,15 +226,10 @@ pub fn generate_bindings(
+     cc_build.include(include_path);
+
+     for (name, value) in &build.definitions {
++        cc_defines.push((name, value.as_deref()));
+         match value {
+-            Some(value) => {
+-                cc_defines.push((name, value.as_str()));
+-                bindgen_args.push(format!("-D{name}={value}"));
+-            }
+-            None => {
+-                cc_defines.push((name, ""));
+-                bindgen_args.push(format!("-D{name}"));
+-            }
++            Some(value) => bindgen_args.push(format!("-D{name}={value}")),
++            None => bindgen_args.push(format!("-D{name}")),
+         }
+     }
+
+@@ -280,7 +282,10 @@ pub fn generate_bindings(
+             "  DEFINES: {}",
+             cc_defines
+                 .iter()
+-                .map(|(n, v)| format!("{n}={v}"))
++                .map(|(name, value)| match value {
++                    Some(value) => format!("{name}={value}"),
++                    None => name.to_string(),
++                })
+                 .collect::<Vec<_>>()
+                 .join(" ")
+         );

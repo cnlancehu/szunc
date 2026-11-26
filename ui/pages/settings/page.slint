@@ -1,0 +1,147 @@
+import { IconSet } from "@lucide";
+import { LButton, LFilledButton } from "@ui/components.slint";
+import { PageStack } from "@ui/components/PageStack.slint";
+import { RefreshSystemPreferences } from "@ui/blocks/Preferences.slint";
+import { SecretInput } from "@ui/blocks/SecretInput.slint";
+import { Config } from "@ui/config.slint";
+import { SaveStatus } from "@ui/save-feedback.slint";
+import { AppState } from "@ui/state.slint";
+import { Palette, Size } from "@ui/style.slint";
+import { SettingsHeading, SettingsPane } from "pane.slint";
+import { PreferencesForm } from "preferences.slint";
+import { SettingsState } from "state.slint";
+
+export component SettingsPage inherits VerticalLayout {
+    in property <bool> active;
+    private property <Config> saved-config: AppState.config;
+    private property <Config> draft: root.saved-config;
+    private property <bool> saved-auto-start: AppState.auto-start-enabled;
+    private property <bool> draft-auto-start: root.saved-auto-start;
+    private property <bool> saved-captive-portal: AppState.system-preferences.captive-portal-disabled;
+    private property <bool> draft-captive-portal: root.saved-captive-portal;
+    private property <bool> preferences-changed: root.draft != root.saved-config
+        || (AppState.auto-start-readable && root.draft-auto-start != root.saved-auto-start)
+        || (AppState.system-preferences.captive-portal-readable && root.draft-captive-portal != root.saved-captive-portal);
+    private property <bool> editing-account;
+    private property <SaveStatus> save-status: SettingsState.save-feedback.status;
+    private property <bool> saving: root.save-status == SaveStatus.Saving;
+    private property <bool> interactive: pages.transition.interactive;
+    spacing: Size.spacing-sm;
+
+    function save() {
+        if !submit.enabled { return; }
+        if root.editing-account {
+            SettingsState.save-campus-account(account.username, account.password);
+        } else {
+            SettingsState.save-preferences(root.draft, root.draft-auto-start, root.draft-captive-portal);
+        }
+    }
+
+    function show-account(show: bool) {
+        SettingsState.dismiss-save-feedback();
+        root.editing-account = show;
+    }
+
+    function focus-current-pane() {
+        if !root.interactive { return; }
+        if root.editing-account { account.focus(); }
+        else { preferences.focus(); }
+    }
+
+    changed saved-config => { root.draft = root.saved-config; }
+    changed saved-auto-start => { root.draft-auto-start = root.saved-auto-start; }
+    changed saved-captive-portal => { root.draft-captive-portal = root.saved-captive-portal; }
+    changed draft => {
+        if root.draft != root.saved-config { SettingsState.dismiss-save-feedback(); }
+    }
+    changed draft-captive-portal => {
+        if root.draft-captive-portal != root.saved-captive-portal { SettingsState.dismiss-save-feedback(); }
+    }
+    changed draft-auto-start => {
+        if root.draft-auto-start != root.saved-auto-start { SettingsState.dismiss-save-feedback(); }
+    }
+    changed active => {
+        if !root.active && root.editing-account { root.show-account(false); }
+    }
+    changed save-status => {
+        if root.editing-account && root.save-status == SaveStatus.Succeeded {
+            root.editing-account = false;
+        }
+    }
+    changed editing-account => {
+        if !root.editing-account {
+            account.username = "";
+            account.password = "";
+        }
+        root.focus-current-pane();
+    }
+
+    pages := PageStack {
+        current: root.editing-account ? 1 : 0;
+        animated: root.active;
+        input-enabled: root.active && !root.saving;
+        vertical-stretch: 1;
+        clip: true;
+        changed moving => { root.focus-current-pane(); }
+
+        RefreshSystemPreferences {
+            active: root.active && !root.editing-account && !root.saving;
+        }
+
+        SettingsPane {
+            index: 0;
+            transition: pages.transition;
+            save-feedback: SettingsState.save-feedback;
+
+            preferences := PreferencesForm {
+                config <=> root.draft;
+                auto-start <=> root.draft-auto-start;
+                disable-captive-portal <=> root.draft-captive-portal;
+                enabled: root.interactive && !root.editing-account;
+                edit-account => { root.show-account(true); }
+            }
+        }
+
+        SettingsPane {
+            index: 1;
+            transition: pages.transition;
+            save-feedback: SettingsState.save-feedback;
+
+            SettingsHeading {
+                text: "设置校园网账号";
+            }
+
+            account := SecretInput {
+                enabled: root.interactive && root.editing-account;
+                accepted => { root.save(); }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        height: self.preferred-height;
+        spacing: Size.spacing-sm;
+
+        if root.editing-account: LButton {
+            text: "取消";
+            icon: IconSet.ChevronLeft;
+            radius: Size.radius-sm;
+            enabled: root.interactive;
+            clicked => { root.show-account(false); }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        submit := LFilledButton {
+            text: root.saving ? "正在保存…" : root.editing-account ? "保存账号" : "保存设置";
+            icon: IconSet.Save;
+            primary-color: Palette.action;
+            radius: Size.radius-sm;
+            enabled: root.interactive && (root.editing-account
+                ? account.username != "" && account.password != "" : root.preferences-changed);
+            clicked => { root.save(); }
+        }
+    }
+}

@@ -1,0 +1,15 @@
+import { Config } from "@ui/config.slint";
+import { SaveFeedback, SaveStatus } from "@ui/save-feedback.slint";
+
+export global SettingsState {
+    in-out property <SaveFeedback> save-feedback;
+
+    callback save-preferences(config: Config, auto-start: bool, disable-captive-portal-popup: bool);
+    callback save-campus-account(username: string, password: string);
+
+    public function dismiss-save-feedback() {
+        if SettingsState.save-feedback.status != SaveStatus.Saving {
+            SettingsState.save-feedback = { status: SaveStatus.Idle, message: "" };
+        }
+    }
+}

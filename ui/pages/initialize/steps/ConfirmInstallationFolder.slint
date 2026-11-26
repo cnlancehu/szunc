@@ -1,0 +1,20 @@
+import { LText } from "@ui/components.slint";
+import { StepPane } from "../StepPane.slint";
+import { SetupState } from "../state.slint";
+import { Palette, Size } from "@ui/style.slint";
+
+export component ConfirmInstallationFolder inherits StepPane {
+    title: Platform.os == macos ? "确认数据目录" : "确认安装目录";
+
+    LText {
+        text: Platform.os == macos ? "配置和日志将保存在以下目录" : "配置和日志将保存在程序所在目录";
+        color: Palette.gray3;
+        font-size: Size.text-hs;
+    }
+
+    LText {
+        text: SetupState.storage-directory;
+        wrap: char-wrap;
+        font-size: Size.text-lg;
+    }
+}

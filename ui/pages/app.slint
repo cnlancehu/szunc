@@ -1,0 +1,67 @@
+import { IconSet } from "@lucide";
+import { PagePane } from "@ui/components/PageStack.slint";
+import { Transition } from "@ui/style.slint";
+import { WindowState } from "@ui/window/state.slint";
+import { MainPage } from "main/page.slint";
+import { LogsPage } from "logs/page.slint";
+import { SettingsPage } from "settings/page.slint";
+import { AboutPage } from "about/page.slint";
+import { TabBar, TabId, TabItem } from "tabs.slint";
+
+// Direct crossfade between tabs, including jumps over intermediate tabs.
+component TabPane inherits PagePane {
+    in property <int> index;
+    in property <int> current;
+    out property <bool> selected: root.index == root.current;
+    out property <bool> ready: root.selected && root.opacity >= 0.999;
+    offset: clamp(root.index - root.current, -1, 1);
+    opacity: root.selected ? 1 : 0;
+
+    animate offset, opacity {
+        duration: WindowState.opening ? 0ms : Transition.duration;
+        easing: Transition.timing-function;
+    }
+
+    @children
+
+    if !root.ready: TouchArea {
+        scroll-event(_) => { return accept; }
+    }
+}
+
+export component AppPages inherits VerticalLayout {
+    in property <bool> active;
+    private property <int> current: 0;
+    private property <[TabItem]> tabs: [
+        { id: TabId.Overview, label: "概览", icon: IconSet.LayoutDashboard },
+        { id: TabId.Settings, label: "设置", icon: IconSet.Settings },
+        { id: TabId.Logs, label: "日志", icon: IconSet.ScrollText },
+        { id: TabId.About, label: "关于", icon: IconSet.Info },
+    ];
+    spacing: 18px;
+
+    TabBar {
+        active: root.active;
+        current <=> root.current;
+        tabs: root.tabs;
+    }
+
+    Rectangle {
+        vertical-stretch: 1;
+        accessible-role: tab-panel;
+
+        for tab[i] in root.tabs: pane := TabPane {
+            index: i;
+            current: root.current;
+
+            if tab.id == TabId.Overview: MainPage { }
+            if tab.id == TabId.Settings: SettingsPage {
+                active: root.active && pane.ready;
+            }
+            if tab.id == TabId.Logs: LogsPage { }
+            if tab.id == TabId.About: AboutPage {
+                active: root.active && pane.ready;
+            }
+        }
+    }
+}

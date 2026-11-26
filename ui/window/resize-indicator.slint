@@ -1,0 +1,109 @@
+import {
+    LRectangle,
+    LPath,
+    LVerticalLayout,
+    LHorizontalLayout,
+} from "@ui/components.slint";
+import { ResizeDirection, WindowActions } from "state.slint";
+import { Palette, Size, Z } from "@ui/style.slint";
+
+component Area inherits TouchArea {
+    in property <ResizeDirection> direction;
+
+    mouse-cursor: direction == north ? n-resize
+        : direction == east ? e-resize
+        : direction == south ? s-resize
+        : direction == west ? w-resize
+        : direction == north-east ? ne-resize
+        : direction == north-west ? nw-resize
+        : direction == south-east ? se-resize
+        : sw-resize;
+
+    pointer-event(event) => {
+        if event.kind == down && self.pressed {
+            WindowActions.start-resize(direction);
+        }
+    }
+}
+
+component Edge inherits LRectangle {
+    in property <ResizeDirection> direction;
+
+    width: Size.resize-border;
+    height: Size.resize-border;
+
+    z: Z.resize-indicator-xy;
+
+    area := Area {
+        width: parent.width;
+        height: parent.height;
+        direction: parent.direction;
+    }
+
+    opacity: area.has-hover ? 1 : 0;
+}
+
+export component Corner inherits LRectangle {
+    in property <ResizeDirection> direction;
+    in property <angle> rotation;
+
+    width: Size.resize-border;
+    height: Size.resize-border;
+
+    z: Z.resize-indicator-corner;
+
+    area := Area {
+        width: parent.width;
+        height: parent.height;
+        direction: parent.direction;
+    }
+
+    opacity: area.has-hover ? 1 : 0;
+
+    LPath {
+        commands: "M12.5,12.5h-2C4.98,12.5.5,8.02.5,2.5V.5";
+        stroke: Palette.gray3;
+        stroke-width: Size.stroke-base;
+
+        transform-rotation: parent.rotation;
+    }
+}
+
+export component EdgeX inherits Edge {
+    in property <length> path-y;
+    width: 100%;
+
+    LHorizontalLayout {
+        LPath {
+            y: root.path-y;
+            height: Size.stroke-base;
+            width: Size.resize-border;
+
+            commands: "M 0.5 0.5 L 48.5 0.5";
+            stroke: Palette.gray3;
+            stroke-width: Size.stroke-base;
+
+            fit: preserve;
+        }
+    }
+}
+
+export component EdgeY inherits Edge {
+    in property <length> path-x;
+
+    height: 100%;
+
+    LVerticalLayout {
+        LPath {
+            x: root.path-x;
+            width: Size.stroke-base;
+            height: Size.resize-border;
+
+            commands: "M 0.5 0.5 L 0.5 48.5";
+            stroke: Palette.gray3;
+            stroke-width: Size.stroke-base;
+
+            fit: preserve;
+        }
+    }
+}

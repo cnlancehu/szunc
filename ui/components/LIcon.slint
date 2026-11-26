@@ -1,0 +1,14 @@
+import { IconDisplay } from "@lucide";
+import { Palette, Size, Transition } from "@ui/style.slint";
+
+export component LIcon inherits IconDisplay {
+    stroke: Palette.gray1;
+    size: Size.icon-base;
+
+    accessible-role: none;
+
+    animate stroke, stroke-fill, opacity {
+        duration: Transition.duration;
+        easing: Transition.timing-function;
+    }
+}

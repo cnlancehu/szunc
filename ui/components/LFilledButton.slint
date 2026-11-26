@@ -1,0 +1,9 @@
+import { Palette } from "@ui/style.slint";
+import { LButton } from "LButton.slint";
+
+export component LFilledButton inherits LButton {
+    background-color: root.primary-color;
+    background-color-hovered: root.primary-color.transparentize(0.12);
+    icon-color: root.text-color;
+    text-color: Palette.gray1-dark;
+}

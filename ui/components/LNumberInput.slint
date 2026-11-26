@@ -1,0 +1,113 @@
+import { IconSet } from "@lucide";
+import { Palette, Size } from "@ui/style.slint";
+import { LButton } from "LButton.slint";
+import { LLineInput } from "LLineInput.slint";
+
+component StepButton inherits LButton {
+    width: Size.control-sm;
+    height: self.width;
+    tab-stop: false;
+    horizontal-padding: 0px;
+    radius: Size.radius-sm;
+    border-width: 0px;
+    background-color: transparent;
+    background-color-hovered: Palette.gray5.transparentize(0.65);
+    icon-color: Palette.gray2;
+    icon-size: Size.icon-sm;
+}
+
+export component LNumberInput inherits FocusScope {
+    in-out property <int> value;
+    in property <int> maximum: 100;
+    in property <string> label;
+    private property <bool> editing: field.has-focus;
+
+    width: 132px;
+    height: field.min-height;
+    forward-focus: field;
+    focus-on-tab-navigation: false;
+    focus-on-click: false;
+    accessible-role: spinbox;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-value: root.value;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: root.maximum;
+    accessible-value-step: 1;
+    accessible-action-set-value(text) => { root.update-value(text); }
+    accessible-action-set-selection-offsets(anchor, focus) => {
+        field.accessible-action-set-selection-offsets(anchor, focus);
+    }
+    accessible-action-increment => { root.step(1); }
+    accessible-action-decrement => { root.step(-1); }
+
+    function update-value(text: string) {
+        if !root.enabled || !text.is-float() { return; }
+        let number = text.to-float();
+        root.value = clamp(round(number), 0, root.maximum);
+        if number != root.value { field.text = root.value; }
+    }
+
+    function step(delta: int) {
+        if !root.enabled { return; }
+        root.value = clamp(root.value + delta, 0, root.maximum);
+        field.text = root.value;
+    }
+
+    changed value => {
+        if !field.text.is-float() || field.text.to-float() != root.value {
+            field.text = root.value;
+        }
+    }
+    changed editing => {
+        if !root.editing { field.text = root.value; }
+    }
+    capture-key-pressed(event) => {
+        if event.text == Key.UpArrow || event.text == Key.DownArrow {
+            root.step(event.text == Key.UpArrow ? 1 : -1);
+            return accept;
+        }
+        return reject;
+    }
+
+    TouchArea {
+        enabled: root.enabled;
+        scroll-event(event) => {
+            if root.editing && event.delta-y != 0px {
+                root.step(event.delta-y > 0px ? 1 : -1);
+                return accept;
+            }
+            return reject;
+        }
+
+        field := LLineInput {
+            accessible-role: none;
+            text: root.value;
+            enabled: root.enabled;
+            input-type: InputType.number;
+            trailing-padding: controls.width + Size.spacing-xs;
+            edited(text) => { root.update-value(text); }
+            accepted => { self.text = root.value; }
+        }
+
+        controls := HorizontalLayout {
+            x: parent.width - self.width - Size.spacing-xs;
+            width: self.preferred-width;
+            cross-axis-alignment: center;
+
+            StepButton {
+                icon: IconSet.Minus;
+                enabled: root.enabled && root.value > 0;
+                accessible-label: "减一";
+                clicked => { root.step(-1); field.focus(); }
+            }
+
+            StepButton {
+                icon: IconSet.Plus;
+                enabled: root.enabled && root.value < root.maximum;
+                accessible-label: "加一";
+                clicked => { root.step(1); field.focus(); }
+            }
+        }
+    }
+}

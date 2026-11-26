@@ -1,0 +1,160 @@
+import { IconSet } from "@lucide";
+import { LButton, LFilledButton, LText } from "@ui/components.slint";
+import { PageStack } from "@ui/components/PageStack.slint";
+import { RefreshSystemPreferences } from "@ui/blocks/Preferences.slint";
+import { Config } from "@ui/config.slint";
+import { SaveStatus } from "@ui/save-feedback.slint";
+import { AppState } from "@ui/state.slint";
+import { Palette, Size } from "@ui/style.slint";
+import { SetupState } from "state.slint";
+import { WarningForNonEmptyFolder } from "steps/WarningForNonEmptyFolder.slint";
+import {
+    ConfirmInstallationFolder,
+} from "steps/ConfirmInstallationFolder.slint";
+import { AddSecret } from "steps/AddSecret.slint";
+import { ConfigureExitBehavior } from "steps/ConfigureExitBehavior.slint";
+import { ConfigureReconnect } from "steps/ConfigureReconnect.slint";
+import { ConfigureAutoStart } from "steps/ConfigureAutoStart.slint";
+import { ConfigureCaptivePortal } from "steps/ConfigureCaptivePortal.slint";
+
+export component InitializePage inherits VerticalLayout {
+    in property <bool> active;
+    private property <int> step-index: 0;
+    private property <int> step-count: captive-portal.next-index;
+    private property <Config> draft;
+    private property <bool> saved-auto-start: AppState.auto-start-enabled;
+    private property <bool> saved-captive-portal: AppState.system-preferences.captive-portal-disabled;
+    private property <bool> draft-auto-start: root.saved-auto-start;
+    private property <bool> draft-captive-portal: root.saved-captive-portal;
+    private property <bool> last-step: root.step-index + 1 == root.step-count;
+    private property <bool> saving: SetupState.save-feedback.status == SaveStatus.Saving;
+    private property <bool> interactive: pages.transition.interactive;
+    spacing: Size.spacing-sm;
+
+    function advance() {
+        if !next.enabled { return; }
+        if root.last-step {
+            SetupState.complete-setup(root.draft, account.username, account.password, root.draft-auto-start, root.draft-captive-portal);
+        }
+        else { root.step-index += 1; }
+    }
+
+    function retreat() {
+        if !root.interactive || root.step-index == 0 { return; }
+        SetupState.save-feedback = { status: SaveStatus.Idle, message: "" };
+        root.step-index -= 1;
+    }
+
+    changed saved-auto-start => { root.draft-auto-start = root.saved-auto-start; }
+    changed saved-captive-portal => { root.draft-captive-portal = root.saved-captive-portal; }
+    changed active => { if !root.active { account.password = ""; } }
+
+    LText {
+        text: "首次设置";
+        color: Palette.gray3;
+        font-size: Size.text-hs;
+    }
+
+    Rectangle {
+        height: 2px;
+        background: Palette.panel-border;
+
+        Rectangle {
+            x: 0px;
+            width: parent.width * (pages.position + 1) / root.step-count;
+            background: Palette.focus;
+        }
+    }
+
+    pages := PageStack {
+        current: root.step-index;
+        input-enabled: root.active && AppState.system-preferences.initialized && !root.saving;
+        vertical-stretch: 1;
+        clip: true;
+
+        RefreshSystemPreferences {
+            active: root.active && !root.saving;
+        }
+
+        warning := WarningForNonEmptyFolder {
+            transition: pages.transition;
+            included: SetupState.directory-has-other-files;
+            focus-content => { next.focus(); }
+        }
+
+        directory := ConfirmInstallationFolder {
+            index: warning.next-index;
+            transition: pages.transition;
+            focus-content => { next.focus(); }
+        }
+
+        account := AddSecret {
+            index: directory.next-index;
+            transition: pages.transition;
+            included: !SetupState.has-saved-account;
+            accepted => { root.advance(); }
+        }
+
+        exit-behavior := ConfigureExitBehavior {
+            index: account.next-index;
+            transition: pages.transition;
+            close-to-tray <=> root.draft.exit-behavior;
+        }
+
+        reconnect := ConfigureReconnect {
+            index: exit-behavior.next-index;
+            transition: pages.transition;
+            config <=> root.draft;
+        }
+
+        auto-start := ConfigureAutoStart {
+            index: reconnect.next-index;
+            transition: pages.transition;
+            included: AppState.auto-start-available;
+            checked <=> root.draft-auto-start;
+            focus-content => {
+                if AppState.auto-start-readable { self.focus(); }
+                else { next.focus(); }
+            }
+        }
+
+        captive-portal := ConfigureCaptivePortal {
+            index: auto-start.next-index;
+            transition: pages.transition;
+            included: Platform.os == windows;
+            checked <=> root.draft-captive-portal;
+            focus-content => {
+                if AppState.system-preferences.captive-portal-readable { self.focus(); }
+                else { next.focus(); }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        height: self.preferred-height;
+        spacing: 8px;
+        if root.step-index > 0: LButton {
+            text: "上一步";
+            icon: IconSet.ChevronLeft;
+            radius: Size.radius-sm;
+            border-color: Palette.panel-border;
+            background-color: transparent;
+            enabled: root.interactive;
+            clicked => { root.retreat(); }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        next := LFilledButton {
+            text: root.saving ? "正在保存…" : root.last-step ? "保存设置"
+                : warning.selected ? "仍然继续" : directory.selected ? "确认目录" : "下一步";
+            icon: root.last-step ? IconSet.Save : IconSet.ChevronRight;
+            enabled: root.interactive && (!account.selected || (account.username != "" && account.password != ""));
+            radius: Size.radius-sm;
+            min-width: 90px;
+            primary-color: warning.selected ? Palette.red.darker(0.25) : Palette.action;
+            clicked => { root.advance(); }
+        }
+    }
+}

@@ -1,0 +1,6 @@
+export enum SaveStatus { Idle, Saving, Succeeded, Failed }
+
+export struct SaveFeedback {
+    status: SaveStatus,
+    message: string,
+}

@@ -1,0 +1,82 @@
+import { LRectangle, LText, LIcon } from "@ui/components.slint";
+import { FontWeight, Palette, Transition, Size } from "@ui/style.slint";
+import { IconSet } from "@lucide";
+
+component BasicText inherits LRectangle {
+    in property <string> text;
+    in property <bool> show: true;
+
+    clip: true;
+    width: show ? text.preferred-width : 0px;
+    opacity: show ? 1 : 0;
+    height: text.preferred-height;
+
+    text := LText {
+        x: 0px;
+        width: self.preferred-width;
+        text: root.text;
+        color: Palette.gray2;
+        font-weight: FontWeight.semibold;
+        font-size: Size.text-lg;
+        wrap: no-wrap;
+    }
+
+    animate width {
+        duration: Transition.duration;
+        easing: Transition.timing-function;
+    }
+}
+
+export component LabelInteractive inherits LRectangle {
+    width: content.preferred-width;
+    height: content.preferred-height;
+
+    content := HorizontalLayout {
+        alignment: start;
+        cross-axis-alignment: center;
+
+        LIcon {
+            icon: IconSet.ArrowUpDown;
+            size: Size.icon-lg;
+            stroke: Palette.gray2;
+            stroke-width: Size.stroke-base / 1px;
+        }
+
+        LRectangle {
+            width: Size.spacing-sm;
+        }
+
+        BasicText {
+            text: "SZU";
+        }
+
+        BasicText {
+            text: " ";
+            show: area.has-hover;
+        }
+
+        BasicText {
+            text: "N";
+        }
+
+        BasicText {
+            text: "et ";
+            show: area.has-hover;
+        }
+
+        BasicText {
+            text: "C";
+        }
+
+        BasicText {
+            text: "lient";
+            show: area.has-hover;
+        }
+    }
+
+    // Overlay the text instead of taking up a cell in the layout.
+    area := TouchArea {
+        x: 0px;
+        y: 0px;
+    }
+}

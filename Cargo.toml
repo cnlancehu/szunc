@@ -1,0 +1,146 @@
+[package]
+name = "szunc"
+version = "0.0.1"
+edition = "2024"
+
+[package.metadata.bundle]
+name = "SZU Net Client"
+identifier = "hk.lance.szunc"
+
+[features]
+default = ["skia-prebuilt"]
+skia-prebuilt = ["skia-bindings/no-compile"]
+skia-embed-freetype = ["skia-bindings/embed-freetype"]
+
+[dependencies]
+thiserror = "2.0.21"
+zeroize = "1.9.2"
+tempfile = "3.27.0"
+slint = { version = "1.19.1", default-features = false, features = [
+    "accessibility",
+    "compat-1-18",
+    "renderer-skia",
+    "backend-winit",
+    "libm",
+    "std",
+    "serde",
+
+    "unstable-fontique-012",
+    "unstable-winit-030",
+] }
+skia-bindings = { version = "0.157.0", default-features = false, features = [
+    "binary-cache",
+] }
+
+postcard = { version = "1.2.0", features = ["alloc"] }
+serde = { version = "1.0.229", default-features = false, features = ["derive"] }
+time = { version = "0.3.55", features = ["local-offset"] }
+
+tokio = { version = "1.54.1", features = [
+    "rt-multi-thread",
+    "macros",
+    "fs",
+    "sync",
+    "time",
+    "io-util",
+    "net",
+] }
+reqwest = { version = "0.13.5", default-features = false, features = [
+    "charset",
+    "http2",
+    "rustls",
+    "form",
+    "query",
+    "stream",
+] }
+
+url = "2.5.9"
+regex = "1.13.2"
+
+hmac = "0.13.0"
+md-5 = "0.11.0"
+sha1 = "0.11.0"
+base64 = "0.23.1"
+serde_json = "1.0.154"
+anyhow = "1.0.105"
+aws-lc-rs = "1.19.0"
+semver = "1.0.28"
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+tray-icon = { version = "0.26.1", default-features = false }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.62.2", features = [
+    "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_System_Variant",
+    "Win32_System_TaskScheduler",
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_Security_Credentials",
+    "Win32_System_Console",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+    "Win32_System_Pipes",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+    "Networking_Connectivity",
+    "Win32_System_Power",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ksni = { version = "0.3.7", default-features = false, features = ["async-io"] }
+libloading = "0.9.1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6.2"
+dispatch2 = "0.3.1"
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSWorkspace",
+] }
+objc2-core-services = { version = "0.3.2", default-features = false, features = ["AE", "AEDataModel", "AERegistry", "AppleEvents"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "block2",
+    "NSAppleEventDescriptor",
+    "NSAppleEventManager",
+    "NSBundle",
+    "NSPathUtilities",
+    "NSNotification",
+    "NSOperation",
+    "NSString",
+    "objc2-core-services",
+] }
+objc2-service-management = { version = "0.3.2", default-features = false, features = ["std", "objc2", "objc2-foundation", "SMAppService"] }
+security-framework = "3.7.0"
+security-framework-sys = "2.17.0"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.191"
+
+[build-dependencies]
+lucide-slint = "1.81.0"
+slint-build = "1.19.1"
+winres = "0.1.12"
+
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["test-util"] }
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = 3
+strip = true
+
+[patch.crates-io]
+fontique = { path = "vendor/fontique" }
+parley = { path = "vendor/parley" }
+skia-bindings = { path = "vendor/skia-bindings" }

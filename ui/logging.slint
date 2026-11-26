@@ -1,0 +1,17 @@
+@ rust-attr ( derive(serde::Serialize, serde::Deserialize))
+export enum LogLevel { Info, Warn, Error }
+
+@rust-attr(derive(serde::Serialize, serde::Deserialize))
+export struct LogEntry {
+    time: string,
+    level: LogLevel,
+    file: string, // Can be empty
+    line: int, // Can be empty, use 0 by default
+
+    stage: string, // Can be empty
+    message: string,
+}
+
+export global LogViewModel {
+    in property <[LogEntry]> entries;
+}

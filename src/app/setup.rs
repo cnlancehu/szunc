@@ -1,0 +1,59 @@
+use anyhow::{Context, Result, ensure};
+
+use crate::{
+    config::{self, Config},
+    logging::error,
+    secret::{self, Credentials},
+};
+
+pub(crate) struct SetupInfo {
+    pub directory_has_other_files: bool,
+    pub has_secret: bool,
+}
+
+// Called on the storage thread because credential stores can prompt the user.
+pub(super) fn inspect() -> SetupInfo {
+    let has_secret = match secret::read() {
+        Ok(credentials) => credentials.is_some(),
+        Err(error) => {
+            error!("Credentials", "无法读取系统凭据：{error}");
+            false
+        }
+    };
+    SetupInfo {
+        directory_has_other_files: directory_has_other_files(),
+        has_secret,
+    }
+}
+
+fn directory_has_other_files() -> bool {
+    // This warning asks the user to relocate a portable executable.
+    #[cfg(target_os = "macos")]
+    if crate::in_app_bundle() {
+        return false;
+    }
+    !crate::working_dir().read_dir().is_ok_and(|mut entries| {
+        entries.all(|entry| {
+            entry.is_ok_and(|entry| entry.path() == crate::exe_path())
+        })
+    })
+}
+
+pub(super) fn save(
+    config: Config,
+    credentials: Option<Credentials>,
+) -> Result<Config> {
+    let file =
+        config::prepare(&config).context("无法在数据目录准备 config.bin")?;
+    if let Some(credentials) = credentials {
+        secret::write(&credentials).context("无法保存校园网账号")?;
+    } else {
+        ensure!(
+            secret::read().context("无法读取校园网账号")?.is_some(),
+            "系统凭据库中的账号已移除，请重新打开首次设置"
+        );
+    }
+    file.persist_noclobber(config::path())
+        .context("无法在数据目录创建 config.bin")?;
+    Ok(config)
+}

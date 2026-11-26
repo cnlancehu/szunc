@@ -1,0 +1,100 @@
+import { LRectangle } from "@ui/components.slint";
+import { Size, Palette, Z } from "@ui/style.slint";
+
+import { WindowActions, WindowState } from "state.slint";
+
+import { EdgeX, EdgeY, Corner } from "resize-indicator.slint";
+import { ControlBar } from "control.slint";
+
+export component Canvas inherits LRectangle {
+    out property <length> title-bar-height: title-bar.height;
+
+    background: Palette.gray7-background;
+    border-radius: Size.radius;
+    clip: true;
+
+    z: Z.background-color;
+
+    TouchArea {
+        z: Z.background-color;
+
+        width: parent.width;
+        height: parent.height;
+
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && self.pressed {
+                WindowActions.start-drag();
+            }
+        }
+
+        double-clicked => {
+            if WindowState.maximized {
+                WindowState.maximized = false;
+            }
+        }
+    }
+
+    title-bar := ControlBar {
+        width: parent.width;
+        y: 0;
+        z: Z.window-control;
+    }
+
+    Corner {
+        x: 0;
+        y: parent.height - Size.resize-border;
+
+        direction: south-west;
+        // rotation: 0;
+    }
+
+    Corner {
+        x: 0;
+        y: 0;
+
+        direction: north-west;
+        rotation: 90deg;
+    }
+
+    Corner {
+        x: parent.width - Size.resize-border;
+        y: parent.height - Size.resize-border;
+
+        direction: south-east;
+        rotation: 270deg;
+    }
+
+    Corner {
+        x: parent.width - Size.resize-border;
+        y: 0;
+
+        direction: north-east;
+        rotation: 180deg;
+    }
+
+    EdgeX {
+        y: parent.height - Size.resize-border;
+        direction: south;
+        path-y: Size.resize-border - Size.stroke-lg;
+    }
+
+    EdgeX {
+        y: 0;
+        // direction: north;
+        path-y: 1px;
+    }
+
+    EdgeY {
+        x: 0;
+        direction: west;
+        path-x: 1px;
+    }
+
+    EdgeY {
+        x: parent.width - Size.resize-border;
+        direction: east;
+        path-x: Size.resize-border - Size.stroke-lg;
+    }
+
+    @children
+}
