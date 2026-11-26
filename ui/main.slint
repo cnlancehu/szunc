@@ -21,6 +21,8 @@ export component App inherits Window {
     maximized <=> WindowState.maximized;
     minimized <=> WindowState.minimized;
 
+    icon: @image-url("../assets/szunc-icon.png");
+
     canvas := Canvas {
         RootRouter {
             x: Size.window-content-margin;
