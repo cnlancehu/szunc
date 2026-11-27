@@ -1,6 +1,14 @@
-use std::{collections::HashMap, path::PathBuf};
+use std::{collections::HashMap, path::PathBuf, process::Command};
 
 fn main() {
+    let git_hash = Command::new("git")
+        .args(["rev-parse", "--short", "HEAD"])
+        .output()
+        .expect("failed to execute git");
+
+    let git_hash = String::from_utf8(git_hash.stdout).unwrap();
+    println!("cargo::rustc-env=GIT_REV={}", git_hash.trim());
+
     let library = HashMap::from([(
         "lucide".to_string(),
         PathBuf::from(lucide_slint::lib()),

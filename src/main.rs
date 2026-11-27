@@ -13,6 +13,7 @@ pub mod update;
 #[cfg(any(windows, target_os = "macos"))]
 pub mod service;
 
+pub const GIT_REV: &str = env!("GIT_REV");
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub const IDENTIFIER: &str = "hk.lance.szunc";

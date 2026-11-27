@@ -94,7 +94,7 @@ component LogRow inherits VerticalLayout {
                 wrap: char-wrap;
             }
             if root.entry.file != "": LText {
-                text: root.entry.file + (root.entry.line > 0 ? ":" + root.entry.line : "");
+                text: root.entry.rev + " " + root.entry.file + (root.entry.line > 0 ? ":" + root.entry.line : "");
                 font-size: Size.text-sm;
                 color: Palette.gray3;
                 wrap: char-wrap;
@@ -114,5 +114,6 @@ export component LogsPage inherits LVerticalScrollView {
         text: "暂无日志";
         color: Palette.gray3;
         font-size: Size.text-hs;
+        horizontal-alignment: center;
     }
 }

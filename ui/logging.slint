@@ -5,6 +5,7 @@ export enum LogLevel { Info, Warn, Error }
 export struct LogEntry {
     time: string,
     level: LogLevel,
+    rev: string,
     file: string, // Can be empty
     line: int, // Can be empty, use 0 by default
 

@@ -9,7 +9,7 @@ use tempfile::NamedTempFile;
 
 use super::{LogEntry, MAX_LOGS};
 
-const HEADER: &[u8] = b"SZUNC LOG FILE V3\nPLEASE DO NOT OPEN IT DIRECTLY\n";
+const HEADER: &[u8] = b"SZUNC LOG FILE\nPLEASE DO NOT OPEN IT DIRECTLY\n";
 const MAX_FILE_BYTES: usize = 1024 * 1024;
 const LENGTH_BYTES: usize = 4;
 

@@ -8,7 +8,7 @@ use tempfile::NamedTempFile;
 
 pub use crate::ui::Config;
 
-const HEADER: &[u8] = b"SZUNC CONFIG FILE\n";
+const HEADER: &[u8] = b"SZUNC CONFIG FILE\nPLEASE DO NOT OPEN IT DIRECTLY\n";
 const MAX_RECONNECT_INTERVAL_SECONDS: i32 = 3600;
 
 pub(crate) fn path() -> PathBuf {

@@ -3,6 +3,7 @@ use std::{collections::VecDeque, fmt, io, path::PathBuf};
 use time::OffsetDateTime;
 use tokio::sync::mpsc;
 
+use crate::GIT_REV;
 pub use crate::ui::{LogEntry, LogLevel};
 
 mod file;
@@ -171,6 +172,7 @@ fn entry(
         level,
         message: message.to_string().into(),
         details: details.to_string().into(),
+        rev: GIT_REV.into(),
         file: file.into(),
         line: line as i32,
     };
