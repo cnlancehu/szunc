@@ -1,91 +1,75 @@
-use std::{collections::HashMap, future::Future, time::Duration};
+use std::{future::Future, time::Duration};
 
-use tokio::{
-    sync::watch,
-    task::{Id, JoinSet},
-    time::timeout,
-};
+use tokio::{sync::watch, task::JoinSet, time::timeout};
 
-use super::{CheckRequest, Trigger};
-use crate::{
-    app::{
-        ConnectionStatus,
-        connection::NetworkOutcome,
-        reconnect::{CheckResult, ConnectionState},
-    },
-    logging::error,
+use super::{
+    CheckResult, ConnectionState, ConnectionStatus, ManualReply, NetworkCheck,
 };
+use crate::{app::connection::NetworkOutcome, logging::error};
 
 pub(super) const CHECK_TIMEOUT: Duration = Duration::from_secs(25);
-const MAX_ACTIVE_CHECKS: usize = 2;
 
+/// At most one authentication may run. Manual callers share its result,
+/// including when a path change requires replacing the in-flight probe.
 #[derive(Default)]
-pub(super) struct ActiveChecks {
-    tasks: JoinSet<CheckResult>,
-    requests: HashMap<Id, CheckRequest>,
-    found_online: bool,
+pub(super) struct ActiveCheck {
+    task: JoinSet<CheckResult>,
+    replies: Vec<ManualReply>,
+    manual: bool,
 }
 
-impl ActiveChecks {
+impl ActiveCheck {
     pub(super) fn is_idle(&self) -> bool {
-        self.tasks.is_empty()
+        self.task.is_empty()
     }
 
-    pub(super) fn can_start(&self, trigger: Trigger) -> bool {
-        self.tasks.len() < MAX_ACTIVE_CHECKS
-            && !self
-                .requests
-                .values()
-                .any(|request| request.trigger == trigger)
+    pub(super) fn add_manual(&mut self, reply: Option<ManualReply>) {
+        self.manual = true;
+        self.replies.retain(|reply| !reply.is_closed());
+        self.replies.extend(reply);
+    }
+
+    pub(super) fn reason(&self) -> NetworkCheck {
+        if self.manual {
+            NetworkCheck::Manual
+        } else {
+            NetworkCheck::Automatic
+        }
     }
 
     pub(super) fn start(
         &mut self,
-        request: CheckRequest,
         probe: impl Future<Output = CheckResult> + Send + 'static,
         state: &watch::Sender<ConnectionState>,
     ) {
-        if self.is_idle() {
-            self.found_online = false;
-            state.send_modify(|state| state.checking = true);
-        }
-        let task = self.tasks.spawn(async move {
-            match timeout(CHECK_TIMEOUT, probe).await {
-                Ok(result) => result,
-                Err(error) => {
-                    let message = "网络检查超时";
-                    error!(details: error, "{message}");
-                    Err(message.into())
-                }
-            }
+        state.send_modify(|state| state.checking = true);
+        self.task.spawn(async move {
+            timeout(CHECK_TIMEOUT, probe).await.unwrap_or_else(|error| {
+                let message = "网络检查超时";
+                error!(details: error, "{message}");
+                Err(message.into())
+            })
         });
-        self.requests.insert(task.id(), request);
     }
 
     pub(super) async fn complete(
         &mut self,
         state: &watch::Sender<ConnectionState>,
     ) {
-        let Some(outcome) = self.tasks.join_next_with_id().await else {
+        let Some(outcome) = self.task.join_next().await else {
             return;
         };
-        let (id, result) = outcome
-            .unwrap_or_else(|error| (error.id(), Err(error.to_string())));
-        let request = self
-            .requests
-            .remove(&id)
-            .expect("every probe has a request");
-        self.found_online |= matches!(result, Ok(NetworkOutcome::Online(_)));
-        let checking = !self.is_idle();
-        state.send_modify(|state| {
-            state.checking = checking;
-            if self.found_online {
-                state.status = ConnectionStatus::Online;
-            } else if !checking {
-                state.status = ConnectionStatus::Offline;
-            }
+        let result = outcome.unwrap_or_else(|error| Err(error.to_string()));
+        let status = if matches!(result, Ok(NetworkOutcome::Online(_))) {
+            ConnectionStatus::Online
+        } else {
+            ConnectionStatus::Offline
+        };
+        state.send_replace(ConnectionState {
+            checking: false,
+            status,
         });
-        if request.trigger == Trigger::Manual {
+        if std::mem::take(&mut self.manual) {
             let result = result.and_then(|outcome| match outcome {
                 NetworkOutcome::Online(message) => Ok(message),
                 NetworkOutcome::Offline => {
@@ -94,13 +78,13 @@ impl ActiveChecks {
                     Err(message.into())
                 }
             });
-            for reply in request.replies {
+            for reply in self.replies.drain(..) {
                 let _ = reply.send(result.clone());
             }
         }
     }
 
-    pub(super) async fn shutdown(mut self) {
-        self.tasks.shutdown().await;
+    pub(super) async fn cancel(&mut self) {
+        self.task.shutdown().await;
     }
 }

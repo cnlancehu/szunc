@@ -11,10 +11,10 @@ use tokio::{
     time::{Instant, sleep_until},
 };
 
-use self::checks::ActiveChecks;
+use self::checks::ActiveCheck;
 use super::{
-    CheckResult, ConnectionState, ConnectionStatus, MANUAL_QUEUE_CAPACITY,
-    ManualReply, ManualRequest, ReconnectTask, Scheduler,
+    CheckResult, ConnectionState, ConnectionStatus, ManualReply, ReconnectTask,
+    Scheduler,
 };
 use crate::{
     app::{
@@ -25,35 +25,12 @@ use crate::{
     logging::error,
 };
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Trigger {
-    Startup,
-    Periodic,
-    NetworkChange,
-    Resume,
-    Manual,
-}
-
-struct CheckRequest {
-    trigger: Trigger,
-    replies: Vec<ManualReply>,
-}
-
-impl From<Trigger> for CheckRequest {
-    fn from(trigger: Trigger) -> Self {
-        Self {
-            trigger,
-            replies: Vec::new(),
-        }
-    }
-}
-
 impl Scheduler {
     pub(in crate::app) fn start(
         self,
         runtime: &Runtime,
         config: watch::Receiver<Configuration>,
-        automatic: bool,
+        automatic: watch::Receiver<bool>,
     ) -> ReconnectTask {
         let (stop, stopping) = oneshot::channel();
         let task = runtime.spawn(self.run(config, automatic, stopping, check));
@@ -63,7 +40,7 @@ impl Scheduler {
     async fn run<F>(
         mut self,
         mut configurations: watch::Receiver<Configuration>,
-        automatic: bool,
+        mut automatic_mode: watch::Receiver<bool>,
         mut stopping: oneshot::Receiver<()>,
         probe: impl Fn(
             Configuration,
@@ -73,11 +50,13 @@ impl Scheduler {
     ) where
         F: Future<Output = CheckResult> + Send + 'static,
     {
+        let mut automatic = *automatic_mode.borrow_and_update();
         let mut config = configurations.borrow_and_update().clone();
         let mut interval = reconnect_interval(&config, automatic);
         let mut startup_pending = automatic && configured(&config).is_some();
         let mut deadline = None;
-        let mut checks = ActiveChecks::default();
+        let mut check = ActiveCheck::default();
+        let mut network_generation = 0;
 
         loop {
             let saved = configured(&config).filter(|_| automatic);
@@ -85,85 +64,77 @@ impl Scheduler {
                 saved.is_some_and(|config| config.trigger_network_events);
             let watch_power =
                 saved.is_some_and(|config| config.trigger_power_events);
-            let request = tokio::select! {
+            tokio::select! {
                 biased;
                 _ = &mut stopping => break,
+                enabled = automatic_mode.changed(), if !automatic => {
+                    if enabled.is_err() { break; }
+                    automatic = *automatic_mode.borrow_and_update();
+                    if !automatic { continue; }
+                    interval = reconnect_interval(&config, true);
+                    if check.is_idle() { deadline = next_deadline(interval); }
+                    continue;
+                }
                 change = configurations.changed() => {
                     if change.is_err() { break; }
                     let next = configurations.borrow_and_update().clone();
                     startup_pending |= automatic && configured(&config).is_none() && configured(&next).is_some();
                     let next_interval = reconnect_interval(&next, automatic);
-                    if next_interval != interval && checks.is_idle() {
+                    if next_interval != interval && check.is_idle() {
                         deadline = next_deadline(next_interval);
                     }
                     interval = next_interval;
                     config = next;
                     continue;
                 }
-                _ = checks.complete(&self.state), if !checks.is_idle() => {
-                    if checks.is_idle() {
-                        deadline = next_deadline(interval);
+                generation = next_network_event(&mut self.network_changed) => {
+                    let switched = generation != network_generation;
+                    network_generation = generation;
+                    if !watch_network && (!switched || check.is_idle()) { continue; }
+                    if switched {
+                        // A manual request also follows the current path if automatic checks are disabled.
+                        check.cancel().await;
+                        self.state.send_replace(ConnectionState { checking: true, status: ConnectionStatus::Connecting });
                     }
+                }
+                _ = check.complete(&self.state), if !check.is_idle() => {
+                    deadline = next_deadline(interval);
                     continue;
                 }
-                request = self.manual.recv(), if checks.can_start(Trigger::Manual) => {
-                    let Some(first) = request else { break; };
-                    let Some(request) = self.batch_manual_requests(first) else { continue; };
-                    request
-                }
-                _ = ready(()), if startup_pending && checks.is_idle() => {
-                    Trigger::Startup.into()
-                }
-                _ = receive_event(&mut self.network_changed), if !watch_network || checks.can_start(Trigger::NetworkChange) => {
-                    if !watch_network {
+                request = self.manual.recv() => {
+                    let Some(request) = request else { break; };
+                    if request.reply.as_ref().is_some_and(oneshot::Sender::is_closed) {
                         continue;
                     }
-                    Trigger::NetworkChange.into()
+                    check.add_manual(request.reply);
                 }
-                _ = receive_event(&mut self.resumed), if !watch_power || checks.can_start(Trigger::Resume) => {
-                    if !watch_power {
-                        continue;
-                    }
-                    Trigger::Resume.into()
+                _ = ready(()), if startup_pending => {}
+                _ = receive_event(&mut self.resumed) => {
+                    if !watch_power { continue; }
                 }
-                _ = wait_for_tick(deadline) => Trigger::Periodic.into(),
-            };
+                _ = wait_for_tick(deadline) => {}
+            }
 
             startup_pending = false;
             deadline = None;
-            let reason = match request.trigger {
-                Trigger::Manual => NetworkCheck::Manual,
-                _ => NetworkCheck::Automatic,
-            };
-            checks.start(
-                request,
-                probe(config.clone(), reason, self.state.clone()),
-                &self.state,
-            );
-        }
-        checks.shutdown().await;
-    }
-
-    fn batch_manual_requests(
-        &mut self,
-        first: ManualRequest,
-    ) -> Option<CheckRequest> {
-        let queued = std::iter::once(first).chain(
-            (0..MANUAL_QUEUE_CAPACITY)
-                .map_while(|_| self.manual.try_recv().ok()),
-        );
-        let mut request = CheckRequest::from(Trigger::Manual);
-        let mut requested = false;
-        for ManualRequest { reply } in queued {
-            match reply {
-                Some(reply) if reply.is_closed() => continue,
-                Some(reply) => request.replies.push(reply),
-                None => {}
+            if check.is_idle() {
+                check.start(
+                    probe(config.clone(), check.reason(), self.state.clone()),
+                    &self.state,
+                );
             }
-            requested = true;
         }
-        requested.then_some(request)
+        check.cancel().await;
     }
+}
+
+async fn next_network_event(events: &mut Option<watch::Receiver<u64>>) -> u64 {
+    if let Some(events) = events
+        && events.changed().await.is_ok()
+    {
+        return *events.borrow_and_update();
+    }
+    pending().await
 }
 
 async fn receive_event(events: &mut Option<mpsc::Receiver<()>>) {

@@ -6,6 +6,8 @@ use tokio::sync::mpsc;
 pub use crate::ui::{LogEntry, LogLevel};
 
 mod file;
+mod worker;
+pub(crate) use worker::LogWriter;
 
 pub(crate) const MAX_LOGS: usize = 100;
 
@@ -63,8 +65,8 @@ pub(crate) enum LogUpdate {
 
 pub(crate) struct LogState {
     entries: VecDeque<LogEntry>,
-    path: Option<PathBuf>,
-    dirty: bool,
+    journal: Option<file::Journal>,
+    pending: usize,
     updates: mpsc::UnboundedSender<LogUpdate>,
 }
 
@@ -74,8 +76,8 @@ impl LogState {
         (
             Self {
                 entries: VecDeque::new(),
-                path: None,
-                dirty: false,
+                journal: None,
+                pending: 0,
                 updates,
             },
             receiver,
@@ -91,7 +93,7 @@ impl LogState {
         }
         self.entries.push_back(entry.clone());
         let _ = self.updates.send(LogUpdate::Entry(entry));
-        self.dirty = true;
+        self.pending = (self.pending + 1).min(self.entries.len());
         if let Err(error) = self.flush() {
             crate::lprintln!("无法写入日志\n{error:#?}");
         }
@@ -106,11 +108,11 @@ impl LogState {
     }
 
     fn load_history(&mut self, path: PathBuf) -> io::Result<()> {
-        let mut merged = file::load(&path)?;
+        let (journal, mut merged) = file::Journal::open(&path)?;
         merged.append(&mut self.entries);
         merged.drain(..merged.len().saturating_sub(MAX_LOGS));
 
-        self.path = Some(path);
+        self.journal = Some(journal);
         self.entries = merged;
         let history = self.entries.iter().rev().cloned().collect();
         let _ = self.updates.send(LogUpdate::History(history));
@@ -118,14 +120,25 @@ impl LogState {
     }
 
     pub(crate) fn flush(&mut self) -> io::Result<()> {
-        if self.dirty
-            && let Some(path) = &self.path
-        {
-            file::save(path, &self.entries)?;
-            self.dirty = false;
+        if let Some(journal) = &mut self.journal {
+            journal.flush(&self.entries, &mut self.pending)?;
         }
         Ok(())
     }
+}
+
+// Keep both the cause and the end of very long diagnostics on UTF-8 boundaries.
+const MAX_TEXT_BYTES: usize = 128 * 1024;
+fn limit_text(value: &mut slint::SharedString) {
+    let text = value.as_str();
+    if text.len() <= MAX_TEXT_BYTES {
+        return;
+    }
+    const OMITTED: &str = "\n…（日志过长，已省略中段）…\n";
+    let half = (MAX_TEXT_BYTES - OMITTED.len()) / 2;
+    let head = &text[..text.floor_char_boundary(half)];
+    let tail = &text[text.ceil_char_boundary(text.len() - half)..];
+    *value = format!("{head}{OMITTED}{tail}").into();
 }
 
 pub(crate) fn emit(
@@ -135,12 +148,22 @@ pub(crate) fn emit(
     file: &'static str,
     line: u32,
 ) {
+    worker::record(entry(level, message, details, file, line));
+}
+
+fn entry(
+    level: LogLevel,
+    message: fmt::Arguments<'_>,
+    details: fmt::Arguments<'_>,
+    file: &'static str,
+    line: u32,
+) -> LogEntry {
     let now = OffsetDateTime::now_local()
         .unwrap_or_else(|_| OffsetDateTime::now_utc());
     let (year, month, day) = now.to_calendar_date();
     let month = u8::from(month);
     let (hour, minute, second) = now.to_hms();
-    crate::app::record_log(LogEntry {
+    let mut entry = LogEntry {
         time: format!(
             "{year:04}/{month}/{day} {hour:02}:{minute:02}:{second:02}"
         )
@@ -150,7 +173,10 @@ pub(crate) fn emit(
         details: details.to_string().into(),
         file: file.into(),
         line: line as i32,
-    });
+    };
+    limit_text(&mut entry.message);
+    limit_text(&mut entry.details);
+    entry
 }
 
 pub(crate) fn print(entry: &LogEntry) {
@@ -169,36 +195,92 @@ mod tests {
     use super::*;
 
     #[test]
-    fn snapshot_contains_only_the_latest_entries() {
+    fn appends_and_recovers_a_partial_tail() {
+        use std::io::Write;
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("log.bin");
-        let entries = VecDeque::from([LogEntry::default()]);
-        std::fs::write(&path, postcard::to_allocvec(&entries).unwrap())
-            .unwrap();
-        assert!(file::load(&path).unwrap().is_empty());
         let (mut state, _) = LogState::new();
-
-        state.entries.extend((0..MAX_LOGS).map(|index| LogEntry {
-            line: index as i32,
-            ..Default::default()
-        }));
-        state.load_history(path.clone()).unwrap();
         state.push(LogEntry {
-            line: MAX_LOGS as i32,
-            message: "无法读取配置文件".into(),
-            details: "Kind(\n    InvalidData,\n)".into(),
+            message: "启动".into(),
             ..Default::default()
         });
+        state.load_history(path.clone()).unwrap();
         state.flush().unwrap();
+        let prefix = std::fs::read(&path).unwrap();
+        state.push(LogEntry {
+            details: "多行\n详情".into(),
+            ..Default::default()
+        });
+        let complete = std::fs::read(&path).unwrap();
+        assert!(complete.len() > prefix.len() && complete.starts_with(&prefix));
+        drop(state);
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap()
+            .write_all(&[8, 0, 0, 0, 1])
+            .unwrap();
+        let (_journal, entries) = file::Journal::open(&path).unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), complete);
+        assert_eq!(entries[0].message.as_str(), "启动");
+        assert_eq!(entries[1].details.as_str(), "多行\n详情");
+    }
 
-        let bytes = std::fs::read(&path).unwrap();
-        assert!(bytes.starts_with(b"SZUNC LOG FILE V2\n"));
-        let saved = file::load(&path).unwrap();
-        assert_eq!(saved.len(), MAX_LOGS);
-        assert_eq!(saved.front().unwrap().line, 1);
-        let latest = saved.back().unwrap();
-        assert_eq!(latest.line, MAX_LOGS as i32);
-        assert_eq!(latest.message.as_str(), "无法读取配置文件");
-        assert_eq!(latest.details.as_str(), "Kind(\n    InvalidData,\n)");
+    #[test]
+    fn reopening_exposes_only_the_latest_hundred_entries() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("log.bin");
+        let (mut journal, mut entries) = file::Journal::open(&path).unwrap();
+        for line in 1..=225 {
+            if entries.len() == MAX_LOGS {
+                entries.pop_front();
+            }
+            entries.push_back(LogEntry {
+                line,
+                ..Default::default()
+            });
+            journal.flush(&entries, &mut 1).unwrap();
+        }
+        drop(journal);
+        let (_, restored) = file::Journal::open(&path).unwrap();
+        assert_eq!(restored.len(), MAX_LOGS);
+        assert_eq!(restored.front().unwrap().line, 126);
+        assert_eq!(restored.back().unwrap().line, 225);
+    }
+
+    #[test]
+    fn compaction_keeps_the_newest_records_within_the_byte_budget() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("log.bin");
+        let (mut journal, _) = file::Journal::open(&path).unwrap();
+        let mut entries = VecDeque::new();
+        let details = "错".repeat(MAX_TEXT_BYTES / 3 + 200);
+        let mut entry = LogEntry {
+            details: details.into(),
+            ..Default::default()
+        };
+        limit_text(&mut entry.details);
+        assert!(
+            entry.details.len() <= MAX_TEXT_BYTES
+                && entry.details.contains("已省略")
+        );
+        for line in 0..24 {
+            entry.line = line;
+            entries.push_back(entry.clone());
+            let mut pending = 1;
+            journal.flush(&entries, &mut pending).unwrap();
+            assert_eq!(pending, 0);
+            assert!(std::fs::metadata(&path).unwrap().len() <= 1024 * 1024);
+        }
+        let (_, restored) = file::Journal::open(&path).unwrap();
+        assert!(restored.len() < entries.len());
+        assert_eq!(restored.back().unwrap().line, 23);
+        assert_eq!(restored.back().unwrap().details, entry.details);
+        assert!(
+            restored
+                .iter()
+                .zip(restored.iter().skip(1))
+                .all(|(a, b)| a.line + 1 == b.line)
+        );
     }
 }

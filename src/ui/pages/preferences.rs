@@ -4,11 +4,13 @@ use slint::ComponentHandle;
 
 use crate::{
     app::{
-        AutoStartState, Storage, SystemPreferences as NativeSystemPreferences,
+        AutoStartState, SaveReport, Storage,
+        SystemPreferences as NativeSystemPreferences,
     },
     logging::warn,
     ui::{
-        App, AppState, AutoStartState as UiAutoStartState, SystemPreferences,
+        App, AppState, AutoStartState as UiAutoStartState, SaveFeedback,
+        SaveStatus, SystemPreferences,
     },
 };
 
@@ -105,4 +107,55 @@ fn read_failed(app: &App, error: impl std::fmt::Debug) {
             initialized: true,
             ..Default::default()
         });
+}
+
+impl From<SaveReport> for SaveFeedback {
+    fn from(report: SaveReport) -> Self {
+        let mut lines = Vec::new();
+        if !report.saved.is_empty() {
+            lines.push(format!("已保存：{}", report.saved.join("、")));
+        }
+        let status = if report.failures.is_empty() {
+            if lines.is_empty() {
+                lines.push("设置已保存".into());
+            }
+            SaveStatus::Succeeded
+        } else {
+            let partial = !lines.is_empty();
+            for failure in report.failures {
+                lines.push(format!("保存失败：{failure}"));
+            }
+            if partial {
+                SaveStatus::Partial
+            } else {
+                SaveStatus::Failed
+            }
+        };
+        Self {
+            status,
+            message: lines.join("\n").into(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn partial_feedback_names_successful_and_failed_changes() {
+        for (saved, failed) in
+            [("应用配置", "登录时启动"), ("登录时启动", "应用配置")]
+        {
+            let feedback = SaveFeedback::from(SaveReport {
+                saved: vec![saved],
+                failures: vec![format!("{failed}：拒绝访问")],
+            });
+            assert_eq!(feedback.status, SaveStatus::Partial);
+            assert_eq!(
+                feedback.message.as_str(),
+                format!("已保存：{saved}\n保存失败：{failed}：拒绝访问")
+            );
+        }
+    }
 }

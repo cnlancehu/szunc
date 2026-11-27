@@ -72,24 +72,22 @@ async fn write_frame(
 mod tests {
     use tokio::{io::duplex, sync::watch};
 
-    use super::{super::Server, *};
+    use super::{
+        super::{Method, Server},
+        *,
+    };
 
     #[tokio::test]
     async fn routes_framed_requests_and_returns_errors() {
         let (_stop, stopping) = watch::channel(false);
         let handlers = Server::new()
-            .route("execute", |_| async { Ok(b"executed".to_vec()) })
-            .route("test.echo", |payload| async { Ok(payload) })
+            .route(Method::Execute, |payload| async { Ok(payload) })
             .into_handlers(stopping);
         for (message, expected) in [
+            (Request::new(Method::Execute, vec![0xff]), Ok(vec![0xff])),
             (
-                Request::new("execute", Vec::new()),
-                Ok(b"executed".to_vec()),
-            ),
-            (Request::new("test.echo", vec![0xff]), Ok(vec![0xff])),
-            (
-                Request::new("missing", Vec::new()),
-                Err("未知请求：missing".into()),
+                Request::new(Method::Activate, Vec::new()),
+                Err("未注册的请求：Activate".into()),
             ),
         ] {
             let (client, server) = duplex(128);

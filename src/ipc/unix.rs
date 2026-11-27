@@ -165,7 +165,10 @@ pub(super) async fn request(message: Request) -> io::Result<Reply> {
 mod tests {
     use tokio::sync::watch;
 
-    use super::{super::Server, *};
+    use super::{
+        super::{Method, Server},
+        *,
+    };
 
     #[tokio::test]
     async fn unix_listener_keeps_ownership_after_draining_and_recovers_stale_socket()
@@ -174,7 +177,7 @@ mod tests {
         let socket = directory.path().join("ipc.sock");
         let (stop, stopping) = watch::channel(false);
         let handlers = Server::new()
-            .route("echo", |data| async { Ok(data) })
+            .route(Method::Execute, |data| async { Ok(data) })
             .into_handlers(stopping);
 
         let mut guard = start_primary(socket.clone(), handlers.clone())
@@ -187,7 +190,7 @@ mod tests {
         );
         let reply = stream::request(
             connect(&socket).await.unwrap(),
-            Request::new("echo", vec![42]),
+            Request::new(Method::Execute, vec![42]),
         )
         .await
         .unwrap();

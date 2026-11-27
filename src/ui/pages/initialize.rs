@@ -49,16 +49,13 @@ pub(super) fn bind(app: &App, info: SetupInfo, storage: Storage) {
                     .initialize(config, credentials, auto_start, captive_portal)
                     .await;
                 let Some(app) = weak.upgrade() else { return };
-                app.global::<AppState>().invoke_refresh_system_preferences();
                 match result {
                     Ok(saved) => {
-                        if let Some(error) = saved.system_error {
-                            app.global::<SettingsState>().set_save_feedback(
-                                SaveFeedback {
-                                    status: SaveStatus::Failed,
-                                    message: error.into(),
-                                },
-                            );
+                        app.global::<AppState>()
+                            .set_system_preferences(saved.system.into());
+                        if !saved.report.failures.is_empty() {
+                            app.global::<SettingsState>()
+                                .set_save_feedback(saved.report.into());
                         }
                         navigation::show_home(&app, saved.config);
                         app.global::<SetupState>()

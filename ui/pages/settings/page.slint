@@ -64,6 +64,11 @@ export component SettingsPage inherits VerticalLayout {
         if !root.active && root.editing-account { root.show-account(false); }
     }
     changed save-status => {
+        if !root.editing-account && (root.save-status == SaveStatus.Partial || root.save-status == SaveStatus.Failed) {
+            root.draft = root.saved-config;
+            root.draft-auto-start = root.saved-auto-start;
+            root.draft-captive-portal = root.saved-captive-portal;
+        }
         if root.editing-account && root.save-status == SaveStatus.Succeeded {
             root.editing-account = false;
         }
@@ -135,7 +140,7 @@ export component SettingsPage inherits VerticalLayout {
         }
 
         submit := LFilledButton {
-            text: root.saving ? "正在保存…" : root.editing-account ? "保存账号" : "保存设置";
+            text: root.saving ? "正在保存" : root.editing-account ? "保存账号" : "保存设置";
             icon: IconSet.Save;
             primary-color: Palette.action;
             radius: Size.radius-sm;

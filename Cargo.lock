@@ -4963,6 +4963,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "serde_repr",
  "sha1",
  "skia-bindings",
  "slint",

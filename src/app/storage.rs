@@ -1,20 +1,15 @@
-use std::{
-    io,
-    sync::{OnceLock, mpsc as thread_channel},
-    thread,
-    time::Duration,
-};
+use std::{io, sync::mpsc as thread_channel, thread, time::Duration};
 
 use tokio::sync::{mpsc, oneshot, watch};
 
 use super::{
-    settings::{self, SystemChanges, SystemPreferences},
+    settings::{self, SaveReport, SystemChanges, SystemPreferences},
     setup,
 };
 use crate::{
     config::Config,
     ipc::PrimaryInstance,
-    logging::{self, LogEntry, LogState, error, info},
+    logging::{LogState, LogWriter, error, info},
     secret::Credentials,
 };
 
@@ -25,11 +20,11 @@ const WORKER_STOPPED: &str = "存储线程已停止";
 
 pub(crate) struct SavedPreferences {
     pub config: Config,
-    pub system_error: Option<String>,
+    pub report: SaveReport,
+    pub system: SystemPreferences,
 }
 
 enum Command {
-    Log(LogEntry),
     InspectSetup(Reply<setup::SetupInfo>),
     ReadSystemPreferences(Reply<SystemPreferences>),
     Initialize(
@@ -41,21 +36,6 @@ enum Command {
     SavePreferences(Config, SystemChanges, Reply<SavedPreferences>),
     SaveAccount(Credentials, Reply<()>),
     Shutdown(PrimaryInstance),
-}
-
-static LOG_SENDER: OnceLock<mpsc::WeakUnboundedSender<Command>> =
-    OnceLock::new();
-
-pub(crate) fn record_log(entry: LogEntry) {
-    let entry = match LOG_SENDER.get().and_then(|sender| sender.upgrade()) {
-        Some(sender) => match sender.send(Command::Log(entry)) {
-            Ok(()) => return,
-            Err(mpsc::error::SendError(Command::Log(entry))) => entry,
-            Err(_) => unreachable!("only log commands are sent here"),
-        },
-        None => entry,
-    };
-    logging::print(&entry);
 }
 
 #[derive(Clone)]
@@ -72,15 +52,16 @@ impl StorageThread {
         initial: Configuration,
         logs: LogState,
     ) -> io::Result<Self> {
+        let writer = LogWriter::start(logs, matches!(&initial, Ok(Some(_))))?;
         let (sender, commands) = mpsc::unbounded_channel();
         let (published, config) = watch::channel(initial);
         let (done, finished) = thread_channel::channel();
-        LOG_SENDER
-            .set(sender.downgrade())
-            .map_err(|_| io::Error::other("存储线程已经启动"))?;
         thread::Builder::new().name("szunc-storage".into()).spawn(
             move || {
-                let _ = done.send(run(commands, logs, published));
+                let primary = run(commands, &writer, published);
+                let flushed = writer.finish();
+                let _ = done
+                    .send(primary.and_then(|guard| flushed.map(|()| guard)));
             },
         )?;
         Ok(Self {
@@ -177,16 +158,12 @@ impl Storage {
 
 fn run(
     mut commands: mpsc::UnboundedReceiver<Command>,
-    mut logs: LogState,
+    logs: &LogWriter,
     config: watch::Sender<Configuration>,
 ) -> io::Result<PrimaryInstance> {
     let mut primary_guard = None;
-    if matches!(*config.borrow(), Ok(Some(_))) {
-        logs.enable_file();
-    }
     while let Some(command) = commands.blocking_recv() {
         match command {
-            Command::Log(entry) => logs.push(entry),
             Command::InspectSetup(reply) => {
                 let _ = reply.send(Ok(setup::inspect()));
             }
@@ -207,9 +184,13 @@ fn run(
                     logs.enable_file();
                     publish(&saved, &config);
                     info!("首次设置已保存");
+                    let mut report = SaveReport::default();
+                    report.saved.push("首次设置");
+                    changes.apply(&mut report);
                     SavedPreferences {
                         config: saved,
-                        system_error: changes.apply(),
+                        report,
+                        system: SystemPreferences::read(),
                     }
                 }));
             }
@@ -236,7 +217,6 @@ fn run(
             }
         }
     }
-    logs.flush()?;
     primary_guard.ok_or_else(|| io::Error::other("存储线程退出时缺少实例锁"))
 }
 
@@ -250,31 +230,24 @@ fn save_preferences(
         Ok(None) => return Err("请先完成首次设置".into()),
         Err(error) => return Err(error.clone()),
     };
-    let result = settings::save(&current, next);
-    if let Ok(saved) = &result {
-        publish(saved, config);
+    let mut saved = current;
+    let mut report = SaveReport::default();
+    if saved != next {
+        let result = settings::save(&next).map(|()| {
+            publish(&next, config);
+            saved = next;
+        });
+        report.record("应用配置", result);
     }
-    let system_error = changes.apply();
-    match result {
-        Ok(saved) => {
-            if system_error.is_none() {
-                info!("设置已保存");
-            }
-            Ok(SavedPreferences {
-                config: saved,
-                system_error,
-            })
-        }
-        Err(error) => {
-            error!(details: error, "无法保存应用配置");
-            let mut message = format!("{error:#}");
-            if let Some(system_error) = system_error {
-                message.push('\n');
-                message.push_str(&system_error);
-            }
-            Err(message)
-        }
+    changes.apply(&mut report);
+    if report.failures.is_empty() {
+        info!("设置已保存");
     }
+    Ok(SavedPreferences {
+        config: saved,
+        report,
+        system: SystemPreferences::read(),
+    })
 }
 
 fn publish(saved: &Config, config: &watch::Sender<Configuration>) {

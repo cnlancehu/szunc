@@ -34,7 +34,7 @@ struct ManualRequest {
 pub(crate) struct Reconnect {
     manual: mpsc::Sender<ManualRequest>,
     #[cfg(any(windows, target_os = "macos"))]
-    pub network_changed: mpsc::Sender<()>,
+    pub network_changed: watch::Sender<u64>,
     #[cfg(any(windows, target_os = "macos"))]
     pub resumed: mpsc::Sender<()>,
     state: watch::Receiver<ConnectionState>,
@@ -42,7 +42,7 @@ pub(crate) struct Reconnect {
 
 pub(super) struct Scheduler {
     manual: mpsc::Receiver<ManualRequest>,
-    network_changed: Option<mpsc::Receiver<()>>,
+    network_changed: Option<watch::Receiver<u64>>,
     resumed: Option<mpsc::Receiver<()>>,
     state: watch::Sender<ConnectionState>,
 }
@@ -51,7 +51,7 @@ impl Reconnect {
     pub(super) fn channel() -> (Self, Scheduler) {
         let (manual, manual_requests) = mpsc::channel(MANUAL_QUEUE_CAPACITY);
         #[cfg(any(windows, target_os = "macos"))]
-        let (network_changed, network_events) = mpsc::channel(1);
+        let (network_changed, network_events) = watch::channel(0);
         #[cfg(any(windows, target_os = "macos"))]
         let (resumed, power_events) = mpsc::channel(1);
         let (updates, state) = watch::channel(ConnectionState::default());

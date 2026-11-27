@@ -24,7 +24,8 @@ export component SettingsPane inherits SlidePane {
 
         if root.selected && root.save-feedback.message != "": LStatusMessage {
             text: root.save-feedback.message;
-            level: root.save-feedback.status == SaveStatus.Failed ? LogLevel.Error : LogLevel.Info;
+            level: root.save-feedback.status == SaveStatus.Failed ? LogLevel.Error
+                : root.save-feedback.status == SaveStatus.Partial ? LogLevel.Warn : LogLevel.Info;
             accessible-live-region: polite;
             init => { self.ensure-visible(ScrollBehavior.instant); }
         }

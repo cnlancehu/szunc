@@ -3,44 +3,36 @@
 use std::{io, time::Duration};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_repr::{Deserialize_repr, Serialize_repr};
 
 pub(super) const MAX_FRAME: usize = 8 * 1024 * 1024;
 pub(super) const RESPONSE_TIMEOUT: Duration = Duration::from_secs(35);
-const VERSION: u8 = 1;
-const MAX_METHOD: usize = 128;
+
+/// The discriminants are part of the wire format.
+#[derive(
+    Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize_repr, Deserialize_repr,
+)]
+#[repr(u8)]
+pub(crate) enum Method {
+    Execute = 1,
+    Activate = 2,
+}
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct Request {
-    pub(super) method: String,
+    pub(super) method: Method,
     pub(super) payload: Vec<u8>,
 }
 
 pub(crate) type Reply = Result<Vec<u8>, String>;
 
 impl Request {
-    pub(super) fn new(method: &str, payload: Vec<u8>) -> Self {
-        Self {
-            method: method.into(),
-            payload,
-        }
-    }
-
-    fn validate(&self) -> io::Result<()> {
-        if self.method.is_empty()
-            || self.method.len() > MAX_METHOD
-            || !self.method.bytes().all(|byte| {
-                byte.is_ascii_alphanumeric()
-                    || matches!(byte, b'.' | b'-' | b'_')
-            })
-        {
-            return Err(invalid("invalid IPC method name"));
-        }
-        Ok(())
+    pub(super) fn new(method: Method, payload: Vec<u8>) -> Self {
+        Self { method, payload }
     }
 }
 
 pub(super) fn encode_request(request: &Request) -> io::Result<Vec<u8>> {
-    request.validate()?;
     if request.payload.len() > MAX_FRAME {
         return Err(invalid("IPC payload is too large"));
     }
@@ -48,9 +40,7 @@ pub(super) fn encode_request(request: &Request) -> io::Result<Vec<u8>> {
 }
 
 pub(super) fn decode_request(bytes: &[u8]) -> io::Result<Request> {
-    let request: Request = decode(bytes)?;
-    request.validate()?;
-    Ok(request)
+    decode(bytes)
 }
 
 pub(super) fn encode_reply(reply: &Reply) -> io::Result<Vec<u8>> {
@@ -74,8 +64,7 @@ pub(super) fn decode_reply(bytes: &[u8]) -> io::Result<Reply> {
 }
 
 fn encode(value: &impl Serialize) -> io::Result<Vec<u8>> {
-    let mut bytes = vec![VERSION];
-    bytes = postcard::to_extend(value, bytes).map_err(io::Error::other)?;
+    let bytes = postcard::to_allocvec(value).map_err(io::Error::other)?;
     if bytes.len() > MAX_FRAME {
         return Err(invalid("IPC frame is too large"));
     }
@@ -86,10 +75,7 @@ fn decode<T: DeserializeOwned>(bytes: &[u8]) -> io::Result<T> {
     if bytes.len() > MAX_FRAME {
         return Err(invalid("IPC frame is too large"));
     }
-    let Some((&VERSION, body)) = bytes.split_first() else {
-        return Err(invalid("unsupported IPC protocol version"));
-    };
-    let (value, rest) = postcard::take_from_bytes(body).map_err(invalid)?;
+    let (value, rest) = postcard::take_from_bytes(bytes).map_err(invalid)?;
     if !rest.is_empty() {
         return Err(invalid("unexpected trailing bytes in IPC frame"));
     }
@@ -109,11 +95,14 @@ mod tests {
     #[test]
     fn requests_and_replies_round_trip_binary_payloads() {
         let payload = vec![0, 0xff, 1, 0];
-        let request = Request::new("test.echo", payload.clone());
-        let decoded =
-            decode_request(&encode_request(&request).unwrap()).unwrap();
-        assert_eq!(decoded.method, request.method);
-        assert_eq!(decoded.payload, payload);
+        for (method, id) in [(Method::Execute, 1), (Method::Activate, 2)] {
+            let encoded =
+                encode_request(&Request::new(method, payload.clone())).unwrap();
+            assert_eq!(encoded, [id, 4, 0, 0xff, 1, 0]);
+            let decoded = decode_request(&encoded).unwrap();
+            assert_eq!(decoded.method, method);
+            assert_eq!(decoded.payload, payload);
+        }
 
         let reply = Ok(payload);
         assert_eq!(
@@ -123,16 +112,11 @@ mod tests {
     }
 
     #[test]
-    fn rejects_unknown_versions_invalid_methods_and_trailing_data() {
-        let mut encoded =
-            encode_request(&Request::new("test", Vec::new())).unwrap();
-        let mut incorrect_version = encoded.clone();
-        incorrect_version[0] = VERSION + 1;
-        assert!(decode_request(&incorrect_version).is_err());
-        encoded.push(0);
-        assert!(decode_request(&encoded).is_err());
-        assert!(
-            encode_request(&Request::new("not a method", Vec::new())).is_err()
-        );
+    fn rejects_invalid_methods_and_trailing_data() {
+        for frame in [&[0xff, 0][..], &[1, 0, 0][..]] {
+            assert!(
+                matches!(decode_request(frame), Err(error) if error.kind() == io::ErrorKind::InvalidData)
+            );
+        }
     }
 }

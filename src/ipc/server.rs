@@ -5,17 +5,17 @@ use std::{
 
 use tokio::{sync::watch, time::timeout};
 
-use super::{Reply, Request, platform};
+use super::{Method, Reply, Request, platform};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
-const STOPPING: &str = "主进程正在退出";
+pub(crate) const STOPPING: &str = "主进程正在退出";
 
 type ReplyFuture = Pin<Box<dyn Future<Output = Reply> + Send>>;
 type Route = Box<dyn Fn(Vec<u8>) -> ReplyFuture + Send + Sync>;
 
 #[derive(Default)]
 pub(crate) struct Server {
-    routes: HashMap<&'static str, Route>,
+    routes: HashMap<Method, Route>,
 }
 
 impl Server {
@@ -25,7 +25,7 @@ impl Server {
 
     pub(crate) fn route<F>(
         mut self,
-        method: &'static str,
+        method: Method,
         handler: impl Fn(Vec<u8>) -> F + Send + Sync + 'static,
     ) -> Self
     where
@@ -59,7 +59,7 @@ impl Server {
 
 #[derive(Clone)]
 pub(super) struct Handlers {
-    routes: Arc<HashMap<&'static str, Route>>,
+    routes: Arc<HashMap<Method, Route>>,
     pub(super) stopping: watch::Receiver<bool>,
 }
 
@@ -78,8 +78,8 @@ impl Handlers {
     async fn handle(&self, request: Request) -> Reply {
         let route = self
             .routes
-            .get(request.method.as_str())
-            .ok_or_else(|| format!("未知请求：{}", request.method))?;
+            .get(&request.method)
+            .ok_or_else(|| format!("未注册的请求：{:?}", request.method))?;
         route(request.payload).await
     }
 }

@@ -6,7 +6,7 @@ use super::preferences;
 use crate::{
     app::Storage,
     secret::Credentials,
-    ui::{App, AppState, SettingsState},
+    ui::{App, AppState, SaveFeedback, SaveStatus, SettingsState},
 };
 
 pub(super) fn bind(app: &App, storage: Storage) {
@@ -25,12 +25,11 @@ pub(super) fn bind(app: &App, storage: Storage) {
                     .save_preferences(config, auto_start, captive_portal)
                     .await
             },
-            |app, result| {
+            |app, saved| {
                 let state = app.global::<AppState>();
-                state.invoke_refresh_system_preferences();
-                let saved = result?;
+                state.set_system_preferences(saved.system.into());
                 state.set_config(saved.config);
-                saved.system_error.map_or(Ok("设置已保存"), Err)
+                saved.report.into()
             },
         );
     });
@@ -46,7 +45,10 @@ pub(super) fn bind(app: &App, storage: Storage) {
         save::submit(
             &app,
             async move { storage.save_account(credentials).await },
-            |_, result| result.map(|()| "账号已更新"),
+            |_, ()| SaveFeedback {
+                status: SaveStatus::Succeeded,
+                message: "账号已更新".into(),
+            },
         );
     });
 }

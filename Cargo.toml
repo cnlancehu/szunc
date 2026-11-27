@@ -34,6 +34,7 @@ skia-bindings = { version = "0.157.0", default-features = false, features = [
 
 postcard = { version = "1.2.0", features = ["alloc"] }
 serde = { version = "1.0.229", default-features = false, features = ["derive"] }
+serde_repr = "0.1.21"
 time = { version = "0.3.55", features = ["local-offset"] }
 
 tokio = { version = "1.54.1", features = [

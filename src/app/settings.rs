@@ -70,53 +70,60 @@ pub(super) struct SystemChanges {
     pub captive_portal: Option<bool>,
 }
 
+#[derive(Default)]
+pub(crate) struct SaveReport {
+    pub saved: Vec<&'static str>,
+    pub failures: Vec<String>,
+}
+
+impl SaveReport {
+    pub(super) fn record(&mut self, name: &'static str, result: Result<()>) {
+        match result {
+            Ok(()) => self.saved.push(name),
+            Err(error) => {
+                error!(details: error, "{name}保存失败");
+                self.failures.push(format!("{name}：{error:#}"));
+            }
+        }
+    }
+}
+
 impl SystemChanges {
-    pub(super) fn apply(self) -> Option<String> {
-        let errors = [
-            configure_auto_start(self.auto_start),
-            configure_captive_portal(self.captive_portal),
-        ]
-        .into_iter()
-        .filter_map(Result::err)
-        .map(|error| {
-            error!(details: error, "{error}");
-            format!("{error:#}")
-        })
-        .collect::<Vec<_>>();
-        (!errors.is_empty()).then(|| errors.join("\n"))
+    pub(super) fn apply(self, report: &mut SaveReport) {
+        if let Some(enabled) = self.auto_start {
+            report.record("登录时启动", configure_auto_start(enabled));
+        }
+        if let Some(disable) = self.captive_portal {
+            report
+                .record("Windows 认证弹窗", configure_captive_portal(disable));
+        }
     }
 }
 
-fn configure_auto_start(change: Option<bool>) -> Result<()> {
+fn configure_auto_start(enabled: bool) -> Result<()> {
     #[cfg(any(windows, target_os = "macos"))]
-    if let Some(enabled) = change {
-        crate::service::auto_start::configure(enabled, crate::exe_path())
-            .context("无法设置登录时启动")?;
-    }
+    crate::service::auto_start::configure(enabled, crate::exe_path())
+        .context("无法设置登录时启动")?;
     #[cfg(not(any(windows, target_os = "macos")))]
-    let _ = change;
+    let _ = enabled;
     Ok(())
 }
 
-fn configure_captive_portal(change: Option<bool>) -> Result<()> {
+fn configure_captive_portal(disable: bool) -> Result<()> {
     #[cfg(windows)]
-    if let Some(disable) = change {
-        crate::service::captive_portal::configure(disable)
-            .context("无法保存 Windows 认证弹窗设置")?;
-    }
+    crate::service::captive_portal::configure(disable)
+        .context("无法保存 Windows 认证弹窗设置")?;
     #[cfg(not(windows))]
-    let _ = change;
+    let _ = disable;
     Ok(())
 }
 
-pub(super) fn save(current: &Config, next: Config) -> Result<Config> {
-    if current != &next {
-        config::prepare(&next)
-            .context("无法准备新的配置文件")?
-            .persist(config::path())
-            .context("无法替换 config.bin")?;
-    }
-    Ok(next)
+pub(super) fn save(next: &Config) -> Result<()> {
+    config::prepare(next)
+        .context("无法准备新的配置文件")?
+        .persist(config::path())
+        .context("无法替换 config.bin")?;
+    Ok(())
 }
 
 pub(super) fn save_account(credentials: &Credentials) -> Result<()> {

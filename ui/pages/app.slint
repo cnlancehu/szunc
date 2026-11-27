@@ -2,6 +2,8 @@ import { IconSet } from "@lucide";
 import { PagePane } from "@ui/components/PageStack.slint";
 import { Transition } from "@ui/style.slint";
 import { WindowState } from "@ui/window/state.slint";
+import { SaveStatus } from "@ui/save-feedback.slint";
+import { SettingsState } from "settings/state.slint";
 import { MainPage } from "main/page.slint";
 import { LogsPage } from "logs/page.slint";
 import { SettingsPage } from "settings/page.slint";
@@ -32,6 +34,9 @@ component TabPane inherits PagePane {
 export component AppPages inherits VerticalLayout {
     in property <bool> active;
     private property <int> current: 0;
+    init => {
+        if SettingsState.save-feedback.status == SaveStatus.Partial { root.current = 1; }
+    }
     private property <[TabItem]> tabs: [
         { id: TabId.Overview, label: "概览", icon: IconSet.LayoutDashboard },
         { id: TabId.Settings, label: "设置", icon: IconSet.Settings },

@@ -21,7 +21,7 @@ use windows::{
     core::PCWSTR,
 };
 
-use super::{ACTIVATE, Handlers, Reply, Request, listener::Listener, stream};
+use super::{Handlers, Method, Reply, Request, listener::Listener, stream};
 
 pub(super) type Socket = NamedPipeServer;
 
@@ -93,7 +93,7 @@ async fn connect() -> io::Result<NamedPipeClient> {
 
 pub(super) async fn request(message: Request) -> io::Result<Reply> {
     let client = connect().await?;
-    if message.method == ACTIVATE {
+    if message.method == Method::Activate {
         grant_foreground(&client)?;
     }
     stream::request(client, message).await

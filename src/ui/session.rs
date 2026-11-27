@@ -13,7 +13,7 @@ use crate::{
 
 pub(crate) fn run(
     startup: Startup,
-    mut activations: watch::Receiver<()>,
+    mut activations: watch::Receiver<crate::app::WindowIntent>,
     storage: &Storage,
     reconnect: &Reconnect,
     log_updates: mpsc::UnboundedReceiver<LogUpdate>,
