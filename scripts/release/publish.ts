@@ -2,11 +2,14 @@ import { $ } from "bun";
 import { basename, join } from "node:path";
 import { appVersion } from "../project";
 import { artifacts, dist } from "./artifacts";
-import { createS3AssetStore } from "./s3";
 import { signArtifacts } from "./sign";
 
 const forgejoReleases =
     "https://git.lance.hk/api/v1/repos/Lance/szunc-releases/releases";
+const forgejoReleaseBranch = "main";
+const mirrorOrigin = "https://szunc.cn-nb2.rains3.com";
+
+type ForgejoAssetStorage = "forgejo" | "s3";
 
 type ForgejoAsset = {
     name: string;
@@ -20,11 +23,6 @@ type ForgejoRelease = {
     draft: boolean;
     body: string;
     assets: ForgejoAsset[];
-};
-
-export type ExternalAssetStore = {
-    url(tag: string, name: string): string;
-    upload(tag: string, path: string): Promise<string>;
 };
 
 async function digest(path: string) {
@@ -80,7 +78,7 @@ async function publishGitHubDraft(
     commit: string,
     token: string,
     prerelease: boolean,
-    downloads: string[],
+    files: string[],
 ) {
     let current =
         await $`gh release view ${tag} --repo ${repo} --json isDraft,assets,uploadUrl`
@@ -102,7 +100,7 @@ async function publishGitHubDraft(
         uploadUrl: string;
         assets: { name: string; digest: string }[];
     };
-    const expected = new Map(downloads.map((path) => [basename(path), path]));
+    const expected = new Map(files.map((path) => [basename(path), path]));
     if (!github.isDraft) {
         throw new Error(`GitHub release ${tag} is already published`);
     }
@@ -126,7 +124,7 @@ export async function publishForgejo(
     prerelease: boolean,
     files: string[],
     marker: string,
-    storage?: ExternalAssetStore,
+    storage: ForgejoAssetStorage,
 ) {
     async function forgejo(path: string, init?: RequestInit) {
         const headers = new Headers(init?.headers);
@@ -152,12 +150,13 @@ export async function publishForgejo(
     const json = { "Content-Type": "application/json" };
     let response = await forgejo(`/tags/${encodeURIComponent(tag)}`);
     if (response.status === 404) {
-        // Publish after all attachments are ready for the updater.
+        // Keep the release hidden until all asset links are registered.
         response = await forgejo("", {
             method: "POST",
             headers: json,
             body: JSON.stringify({
                 tag_name: tag,
+                target_commitish: forgejoReleaseBranch,
                 name: tag,
                 body: marker,
                 draft: true,
@@ -173,11 +172,15 @@ export async function publishForgejo(
     for (const path of files) {
         const name = basename(path);
         const file = Bun.file(path);
+        const mirrorUrl =
+            storage === "s3"
+                ? `${mirrorOrigin}/${encodeURIComponent(tag)}/${encodeURIComponent(name)}`
+                : undefined;
         const existing = release.assets.find((asset) => asset.name === name);
         if (existing) {
-            const matches = storage
+            const matches = mirrorUrl
                 ? existing.type === "external" &&
-                  existing.browser_download_url === storage.url(tag, name)
+                  existing.browser_download_url === mirrorUrl
                 : existing.type !== "external" && existing.size === file.size;
             if (!matches) {
                 throw new Error(
@@ -190,8 +193,8 @@ export async function publishForgejo(
             throw new Error(`Published Forgejo release is missing ${name}`);
         }
         const body = new FormData();
-        if (storage) {
-            body.set("external_url", await storage.upload(tag, path));
+        if (mirrorUrl) {
+            body.set("external_url", mirrorUrl);
         } else {
             body.set("attachment", file, name);
         }
@@ -209,7 +212,10 @@ export async function publishForgejo(
             await forgejo(`/${release.id}`, {
                 method: "PATCH",
                 headers: json,
-                body: JSON.stringify({ draft: false }),
+                body: JSON.stringify({
+                    draft: false,
+                    target_commitish: forgejoReleaseBranch,
+                }),
             }),
         );
     }
@@ -224,11 +230,10 @@ export async function release() {
         );
     }
 
-    const storageMode = process.env.FORGEJO_ASSET_STORAGE || "forgejo";
-    if (storageMode !== "forgejo" && storageMode !== "s3") {
-        throw new Error(`Unknown Forgejo asset storage: ${storageMode}`);
+    const storage = process.env.FORGEJO_ASSET_STORAGE || "forgejo";
+    if (storage !== "forgejo" && storage !== "s3") {
+        throw new Error(`Unknown Forgejo asset storage: ${storage}`);
     }
-    const storage = storageMode === "s3" ? createS3AssetStore() : undefined;
 
     const version = await appVersion();
     const tag =
@@ -241,7 +246,6 @@ export async function release() {
     const prerelease = version.split("+", 1)[0]!.includes("-");
 
     const targets = Object.values(artifacts).flatMap(Object.values);
-    const downloads = targets.map(({ download }) => join(dist, download));
     const names = targets.flatMap(({ download, update }) =>
         update ? [download, update] : [download],
     );
@@ -253,12 +257,7 @@ export async function release() {
     }
     await signArtifacts(files);
     const signatures = files.map((path) => `${path}.sig`);
-
-    // The signatures identify the exact artifacts on a release job retry.
-    const releaseHash = new Bun.CryptoHasher("sha256").update(GITHUB_SHA);
-    for (const path of signatures)
-        releaseHash.update(await Bun.file(path).bytes());
-    const marker = `<!-- szunc-release: ${releaseHash.digest("hex")} -->`;
+    const releaseFiles = [...files, ...signatures];
 
     await publishGitHubDraft(
         tag,
@@ -266,13 +265,19 @@ export async function release() {
         GITHUB_SHA,
         GH_TOKEN,
         prerelease,
-        downloads,
+        releaseFiles,
     );
+
+    // The signatures identify the exact artifacts on a release job retry.
+    const releaseHash = new Bun.CryptoHasher("sha256").update(GITHUB_SHA);
+    for (const path of signatures)
+        releaseHash.update(await Bun.file(path).bytes());
+    const marker = `<!-- szunc-release: ${releaseHash.digest("hex")} -->`;
     await publishForgejo(
         tag,
         FORGEJO_TOKEN,
         prerelease,
-        [...files, ...signatures],
+        releaseFiles,
         marker,
         storage,
     );
