@@ -1,15 +1,8 @@
-use std::{
-    io,
-    sync::{
-        OnceLock,
-        atomic::{AtomicUsize, Ordering},
-    },
-    thread,
-};
+use std::{io, sync::OnceLock, thread};
 
 use tokio::sync::mpsc;
 
-use super::{LogEntry, LogLevel, LogState};
+use super::{LogEntry, LogState};
 
 enum Command {
     Entry(LogEntry),
@@ -18,19 +11,13 @@ enum Command {
 }
 
 static SENDER: OnceLock<mpsc::WeakSender<Command>> = OnceLock::new();
-static DROPPED: AtomicUsize = AtomicUsize::new(0);
 
 pub(super) fn record(entry: LogEntry) {
     if let Some(tx) = SENDER.get().and_then(mpsc::WeakSender::upgrade) {
-        match tx.try_send(Command::Entry(entry)) {
-            Ok(()) => {}
-            Err(mpsc::error::TrySendError::Full(_)) => {
-                DROPPED.fetch_add(1, Ordering::Relaxed);
-            }
-            Err(mpsc::error::TrySendError::Closed(Command::Entry(entry))) => {
-                super::print(&entry)
-            }
-            Err(_) => unreachable!("only entries are submitted here"),
+        if let Err(error) = tx.try_send(Command::Entry(entry))
+            && let Command::Entry(entry) = error.into_inner()
+        {
+            super::print(&entry);
         }
     } else {
         super::print(&entry);
@@ -61,20 +48,6 @@ impl LogWriter {
                         Command::Entry(entry) => logs.push(entry),
                         Command::EnableFile => logs.enable_file(),
                         Command::Stop => commands.close(),
-                    }
-                    if commands.is_empty() {
-                        let dropped = DROPPED.swap(0, Ordering::Relaxed);
-                        if dropped != 0 {
-                            logs.push(super::entry(
-                                LogLevel::Warn,
-                                format_args!(
-                                    "日志队列已满，跳过了 {dropped} 条记录"
-                                ),
-                                format_args!(""),
-                                file!(),
-                                line!(),
-                            ));
-                        }
                     }
                 }
                 logs.flush()

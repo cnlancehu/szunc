@@ -22,33 +22,24 @@ pub(crate) enum ArgumentError {
 }
 
 #[cfg(windows)]
-pub mod windows_println;
+mod windows_println;
+
+#[cfg(windows)]
+pub(crate) use windows_println::println as print_line;
+
+#[cfg(not(windows))]
+pub(crate) fn print_line(args: std::fmt::Arguments<'_>) {
+    println!("{args}");
+}
 
 #[macro_export]
 macro_rules! lprintln {
-    () => {{
-        #[cfg(windows)]
-        {
-            $crate::cli::windows_println::println(format_args!(""));
-        }
-
-        #[cfg(not(windows))]
-        {
-            ::std::println!("");
-        }
-    }};
-
-    ($($arg:tt)*) => {{
-        #[cfg(windows)]
-        {
-            $crate::cli::windows_println::println(format_args!($($arg)*));
-        }
-
-        #[cfg(not(windows))]
-        {
-            ::std::println!($($arg)*);
-        }
-    }};
+    () => {
+        $crate::lprintln!("")
+    };
+    ($($arg:tt)+) => {
+        $crate::cli::print_line(format_args!($($arg)+))
+    };
 }
 
 pub(crate) fn parse(

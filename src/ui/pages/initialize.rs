@@ -45,19 +45,29 @@ pub(super) fn bind(app: &App, info: SetupInfo, storage: Storage) {
 
             let weak = weak.clone();
             if let Err(error) = slint::spawn_local(async move {
-                let result = storage
-                    .initialize(config, credentials, auto_start, captive_portal)
-                    .await;
+                let result = async {
+                    let report = storage
+                        .initialize(
+                            config,
+                            credentials,
+                            auto_start,
+                            captive_portal,
+                        )
+                        .await?;
+                    let config = storage.config()?;
+                    let system = storage.system_preferences().await;
+                    Ok::<_, String>((report, config, system))
+                }
+                .await;
                 let Some(app) = weak.upgrade() else { return };
                 match result {
-                    Ok(saved) => {
-                        app.global::<AppState>()
-                            .set_system_preferences(saved.system.into());
-                        if !saved.report.failures.is_empty() {
+                    Ok((report, config, system)) => {
+                        preferences::show_system_preferences(&app, system);
+                        if !report.failures.is_empty() {
                             app.global::<SettingsState>()
-                                .set_save_feedback(saved.report.into());
+                                .set_save_feedback(report.into());
                         }
-                        navigation::show_home(&app, saved.config);
+                        navigation::show_home(&app, config);
                         app.global::<SetupState>()
                             .set_save_feedback(SaveFeedback::default());
                     }

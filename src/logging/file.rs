@@ -1,3 +1,6 @@
+//! Persistent, bounded in-memory logging backed by a journal file.
+//! Entries are appended to a `VecDeque` and oldest entries are dropped before display.
+
 use std::{
     collections::VecDeque,
     fs::{File, OpenOptions},
@@ -10,8 +13,8 @@ use tempfile::NamedTempFile;
 use super::{LogEntry, MAX_LOGS};
 
 const HEADER: &[u8] = b"SZUNC LOG FILE\nPLEASE DO NOT OPEN IT DIRECTLY\n";
-const MAX_FILE_BYTES: usize = 1024 * 1024;
-const LENGTH_BYTES: usize = 4;
+pub(super) const MAX_FILE_BYTES: usize = 4 * 1024 * 1024;
+const LENGTH_BYTES: usize = size_of::<u32>();
 
 pub(super) struct Journal {
     file: Option<File>,

@@ -135,7 +135,7 @@ fn limit_text(value: &mut slint::SharedString) {
     if text.len() <= MAX_TEXT_BYTES {
         return;
     }
-    const OMITTED: &str = "\n…（日志过长，已省略中段）…\n";
+    const OMITTED: &str = "\n…此处省略114514个字…\n";
     let half = (MAX_TEXT_BYTES - OMITTED.len()) / 2;
     let head = &text[..text.floor_char_boundary(half)];
     let tail = &text[text.ceil_char_boundary(text.len() - half)..];
@@ -264,19 +264,23 @@ mod tests {
         limit_text(&mut entry.details);
         assert!(
             entry.details.len() <= MAX_TEXT_BYTES
-                && entry.details.contains("已省略")
+                && entry.details.contains("此处省略114514个字")
         );
-        for line in 0..24 {
+        let total = (file::MAX_FILE_BYTES / MAX_TEXT_BYTES + 8) as i32;
+        for line in 0..total {
             entry.line = line;
             entries.push_back(entry.clone());
             let mut pending = 1;
             journal.flush(&entries, &mut pending).unwrap();
             assert_eq!(pending, 0);
-            assert!(std::fs::metadata(&path).unwrap().len() <= 1024 * 1024);
+            assert!(
+                std::fs::metadata(&path).unwrap().len()
+                    <= file::MAX_FILE_BYTES as u64
+            );
         }
         let (_, restored) = file::Journal::open(&path).unwrap();
         assert!(restored.len() < entries.len());
-        assert_eq!(restored.back().unwrap().line, 23);
+        assert_eq!(restored.back().unwrap().line, total - 1);
         assert_eq!(restored.back().unwrap().details, entry.details);
         assert!(
             restored

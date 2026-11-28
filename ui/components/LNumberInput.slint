@@ -19,6 +19,7 @@ component StepButton inherits LButton {
 export component LNumberInput inherits FocusScope {
     in-out property <int> value;
     in property <int> maximum: 100;
+    in property <int> minimum-positive: 1;
     in property <string> label;
     private property <bool> editing: field.has-focus;
 
@@ -34,28 +35,37 @@ export component LNumberInput inherits FocusScope {
     accessible-value-minimum: 0;
     accessible-value-maximum: root.maximum;
     accessible-value-step: 1;
-    accessible-action-set-value(text) => { root.update-value(text); }
+    accessible-action-set-value(text) => { root.update-value(text, false); }
     accessible-action-set-selection-offsets(anchor, focus) => {
         field.accessible-action-set-selection-offsets(anchor, focus);
     }
     accessible-action-increment => { root.step(1); }
     accessible-action-decrement => { root.step(-1); }
 
-    function update-value(text: string) {
+    pure function bounded-value(number: float) -> int {
+        let rounded = clamp(round(number), 0, root.maximum);
+        return rounded == 0 ? 0 : max(rounded, root.minimum-positive);
+    }
+
+    function update-value(text: string, preserve-prefix: bool) {
         if !root.enabled || !text.is-float() { return; }
         let number = text.to-float();
-        root.value = clamp(round(number), 0, root.maximum);
-        if number != root.value { field.text = root.value; }
+        root.value = root.bounded-value(number);
+        // Allow a single-digit prefix while typing a value like 15.
+        let prefix = preserve-prefix && number > 0 && number < root.minimum-positive
+            && number == round(number);
+        if number != root.value && !prefix { field.text = root.value; }
     }
 
     function step(delta: int) {
         if !root.enabled { return; }
-        root.value = clamp(root.value + delta, 0, root.maximum);
+        let next = root.value + delta;
+        root.value = delta < 0 && next < root.minimum-positive ? 0 : root.bounded-value(next);
         field.text = root.value;
     }
 
     changed value => {
-        if !field.text.is-float() || field.text.to-float() != root.value {
+        if !field.text.is-float() || root.bounded-value(field.text.to-float()) != root.value {
             field.text = root.value;
         }
     }
@@ -86,7 +96,7 @@ export component LNumberInput inherits FocusScope {
             enabled: root.enabled;
             input-type: InputType.number;
             trailing-padding: controls.width + Size.spacing-xs;
-            edited(text) => { root.update-value(text); }
+            edited(text) => { root.update-value(text, root.editing); }
             accepted => { self.text = root.value; }
         }
 

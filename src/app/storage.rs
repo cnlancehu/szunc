@@ -18,12 +18,6 @@ type Reply<T> = oneshot::Sender<Result<T, String>>;
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(3);
 const WORKER_STOPPED: &str = "存储线程已停止";
 
-pub(crate) struct SavedPreferences {
-    pub config: Config,
-    pub report: SaveReport,
-    pub system: SystemPreferences,
-}
-
 enum Command {
     InspectSetup(Reply<setup::SetupInfo>),
     ReadSystemPreferences(Reply<SystemPreferences>),
@@ -31,19 +25,21 @@ enum Command {
         Config,
         Option<Credentials>,
         SystemChanges,
-        Reply<SavedPreferences>,
+        Reply<SaveReport>,
     ),
-    SavePreferences(Config, SystemChanges, Reply<SavedPreferences>),
+    SavePreferences(Config, SystemChanges, Reply<SaveReport>),
     SaveAccount(Credentials, Reply<()>),
     Shutdown(PrimaryInstance),
 }
 
 #[derive(Clone)]
-pub(crate) struct Storage(mpsc::UnboundedSender<Command>);
+pub(crate) struct Storage {
+    commands: mpsc::UnboundedSender<Command>,
+    configuration: watch::Receiver<Configuration>,
+}
 
 pub(super) struct StorageThread {
     pub handle: Storage,
-    pub config: watch::Receiver<Configuration>,
     finished: thread_channel::Receiver<io::Result<PrimaryInstance>>,
 }
 
@@ -54,7 +50,7 @@ impl StorageThread {
     ) -> io::Result<Self> {
         let writer = LogWriter::start(logs, matches!(&initial, Ok(Some(_))))?;
         let (sender, commands) = mpsc::unbounded_channel();
-        let (published, config) = watch::channel(initial);
+        let (published, configuration) = watch::channel(initial);
         let (done, finished) = thread_channel::channel();
         thread::Builder::new().name("szunc-storage".into()).spawn(
             move || {
@@ -65,8 +61,10 @@ impl StorageThread {
             },
         )?;
         Ok(Self {
-            handle: Storage(sender),
-            config,
+            handle: Storage {
+                commands: sender,
+                configuration,
+            },
             finished,
         })
     }
@@ -77,7 +75,7 @@ impl StorageThread {
     ) -> io::Result<PrimaryInstance> {
         // The storage thread keeps instance ownership if the main thread's
         // shutdown grace expires during a native call.
-        let _ = self.handle.0.send(Command::Shutdown(primary));
+        let _ = self.handle.commands.send(Command::Shutdown(primary));
         match self.finished.recv_timeout(SHUTDOWN_GRACE) {
             Ok(result) => result,
             Err(thread_channel::RecvTimeoutError::Timeout) => Err(
@@ -91,12 +89,24 @@ impl StorageThread {
 }
 
 impl Storage {
+    pub(super) fn subscribe_config(&self) -> watch::Receiver<Configuration> {
+        self.configuration.clone()
+    }
+
+    /// Read the last committed app configuration.
+    pub(crate) fn config(&self) -> Result<Config, String> {
+        self.configuration
+            .borrow()
+            .clone()?
+            .ok_or_else(|| "请先完成首次设置".into())
+    }
+
     async fn request<T>(
         &self,
         command: impl FnOnce(Reply<T>) -> Command,
     ) -> Result<T, String> {
         let (reply, result) = oneshot::channel();
-        self.0
+        self.commands
             .send(command(reply))
             .map_err(|_| WORKER_STOPPED.to_owned())?;
         result.await.map_err(|_| WORKER_STOPPED.to_owned())?
@@ -120,7 +130,7 @@ impl Storage {
         credentials: Option<Credentials>,
         auto_start: Option<bool>,
         captive_portal: Option<bool>,
-    ) -> Result<SavedPreferences, String> {
+    ) -> Result<SaveReport, String> {
         let changes = SystemChanges {
             auto_start,
             captive_portal,
@@ -136,7 +146,7 @@ impl Storage {
         config: Config,
         auto_start: Option<bool>,
         captive_portal: Option<bool>,
-    ) -> Result<SavedPreferences, String> {
+    ) -> Result<SaveReport, String> {
         let changes = SystemChanges {
             auto_start,
             captive_portal,
@@ -182,16 +192,12 @@ fn run(
                 };
                 let _ = reply.send(result.map(|saved| {
                     logs.enable_file();
-                    publish(&saved, &config);
+                    config.send_replace(Ok(Some(saved)));
                     info!("首次设置已保存");
                     let mut report = SaveReport::default();
                     report.saved.push("首次设置");
                     changes.apply(&mut report);
-                    SavedPreferences {
-                        config: saved,
-                        report,
-                        system: SystemPreferences::read(),
-                    }
+                    report
                 }));
             }
             Command::SavePreferences(next, changes, reply) => {
@@ -224,18 +230,16 @@ fn save_preferences(
     config: &watch::Sender<Configuration>,
     next: Config,
     changes: SystemChanges,
-) -> Result<SavedPreferences, String> {
-    let current = match &*config.borrow() {
-        Ok(Some(current)) => current.clone(),
+) -> Result<SaveReport, String> {
+    let changed = match &*config.borrow() {
+        Ok(Some(current)) => *current != next,
         Ok(None) => return Err("请先完成首次设置".into()),
         Err(error) => return Err(error.clone()),
     };
-    let mut saved = current;
     let mut report = SaveReport::default();
-    if saved != next {
+    if changed {
         let result = settings::save(&next).map(|()| {
-            publish(&next, config);
-            saved = next;
+            config.send_replace(Ok(Some(next)));
         });
         report.record("应用配置", result);
     }
@@ -243,19 +247,5 @@ fn save_preferences(
     if report.failures.is_empty() {
         info!("设置已保存");
     }
-    Ok(SavedPreferences {
-        config: saved,
-        report,
-        system: SystemPreferences::read(),
-    })
-}
-
-fn publish(saved: &Config, config: &watch::Sender<Configuration>) {
-    config.send_if_modified(|current| {
-        if current.as_ref().ok().and_then(Option::as_ref) == Some(saved) {
-            return false;
-        }
-        *current = Ok(Some(saved.clone()));
-        true
-    });
+    Ok(report)
 }

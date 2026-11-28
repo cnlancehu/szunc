@@ -21,15 +21,18 @@ pub(super) fn bind(app: &App, storage: Storage) {
         save::submit(
             &app,
             async move {
-                storage
+                let report = storage
                     .save_preferences(config, auto_start, captive_portal)
-                    .await
+                    .await?;
+                let config = storage.config()?;
+                let system = storage.system_preferences().await;
+                Ok((report, config, system))
             },
-            |app, saved| {
+            |app, (report, config, system)| {
                 let state = app.global::<AppState>();
-                state.set_system_preferences(saved.system.into());
-                state.set_config(saved.config);
-                saved.report.into()
+                preferences::show_system_preferences(app, system);
+                state.set_config(config);
+                report.into()
             },
         );
     });

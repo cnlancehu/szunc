@@ -84,8 +84,11 @@ pub(crate) fn run(mode: LaunchMode) -> Result<ExitReason> {
     let storage = storage::StorageThread::start(current, logs)?;
     let (automatic, automatic_mode) =
         watch::channel(mode != LaunchMode::Execute);
-    let reconnect =
-        scheduler.start(&runtime, storage.config.clone(), automatic_mode);
+    let reconnect = scheduler.start(
+        &runtime,
+        storage.handle.subscribe_config(),
+        automatic_mode,
+    );
 
     let (open_window, command) = if mode == LaunchMode::Execute {
         let client = network.clone();
