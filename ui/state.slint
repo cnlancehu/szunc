@@ -8,6 +8,7 @@ export {
 } from "window/state.slint";
 export { LogLevel, LogEntry, LogViewModel } from "logging.slint";
 export { SetupState } from "pages/initialize/state.slint";
+export { ConfigErrorState } from "pages/config-error/state.slint";
 export { SettingsState } from "pages/settings/state.slint";
 export {
     NewVersion,
@@ -35,7 +36,6 @@ export global AppInfo {
 export global AppState {
     in property <Page> page: Page.Starting;
     in property <Config> config;
-    in property <string> config-error;
     in property <ConnectionStatus> connection-status: ConnectionStatus.Connecting;
     in property <bool> network-check-in-progress;
     in property <SystemPreferences> system-preferences;

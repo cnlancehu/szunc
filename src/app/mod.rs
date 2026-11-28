@@ -8,13 +8,11 @@ mod settings;
 mod setup;
 mod storage;
 
-use std::io;
-
 use anyhow::{Context, Result};
 pub(crate) use launch::WindowIntent;
 pub(crate) use reconnect::{ConnectionStatus, Reconnect};
 pub(crate) use settings::{AutoStartState, SaveReport, SystemPreferences};
-pub(crate) use setup::SetupInfo;
+pub(crate) use setup::{SetupInfo, SetupMode};
 pub(crate) use storage::Storage;
 use tokio::{
     runtime::{Builder, Runtime},
@@ -32,14 +30,14 @@ use crate::{
 pub(crate) enum Startup {
     Setup(SetupInfo),
     Ready { config: Config, hidden: bool },
-    ConfigError(String),
+    ConfigError(config::LoadError),
 }
 
 impl Startup {
     fn for_window(
         runtime: &Runtime,
         storage: &Storage,
-        config: io::Result<Option<Config>>,
+        config: Result<Option<Config>, config::LoadError>,
         hidden: bool,
     ) -> Result<Self> {
         Ok(match config {
@@ -51,10 +49,7 @@ impl Startup {
             ),
             Err(error) => {
                 error!(details: error, "无法读取配置文件");
-                Self::ConfigError(format!(
-                    "{}\n{error}",
-                    config::path().display()
-                ))
+                Self::ConfigError(error)
             }
         })
     }

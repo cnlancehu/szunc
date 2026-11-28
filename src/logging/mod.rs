@@ -135,7 +135,7 @@ fn limit_text(value: &mut slint::SharedString) {
     if text.len() <= MAX_TEXT_BYTES {
         return;
     }
-    const OMITTED: &str = "\n…此处省略114514个字…\n";
+    const OMITTED: &str = "\n..此处省略114514个字..\n";
     let half = (MAX_TEXT_BYTES - OMITTED.len()) / 2;
     let head = &text[..text.floor_char_boundary(half)];
     let tail = &text[text.ceil_char_boundary(text.len() - half)..];

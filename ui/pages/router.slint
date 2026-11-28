@@ -7,31 +7,41 @@ import { ConfigErrorPage } from "config-error/page.slint";
 import { InitializePage } from "initialize/page.slint";
 
 export component RootRouter inherits PageStack {
+    // Keep the outgoing page until its SlidePane has faded out.
+    private property <bool> show-config-error: AppState.page == Page.ConfigError
+        || root.position < 1;
     private property <bool> show-home: AppState.page == Page.Home;
     private property <bool> show-setup: AppState.page == Page.Setup
         || (root.show-home && !WindowState.opening && root.moving);
-    current: root.show-home ? 1 : 0;
+    current: AppState.page == Page.ConfigError ? 0 : root.show-home ? 2 : 1;
     opacity: WindowState.opening ? 0 : 1;
     animate opacity {
         duration: WindowState.opening ? 0ms : Transition.duration-long;
         easing: Transition.timing-function;
     }
 
-    if root.show-setup: SlidePane {
+    if root.show-config-error: SlidePane {
         index: 0;
         transition: root.transition;
 
+        ConfigErrorPage {
+            active: parent.interactive;
+        }
+    }
+    if root.show-setup: SlidePane {
+        index: 1;
+        transition: root.transition;
+
         InitializePage {
-            active: AppState.page == Page.Setup;
+            active: parent.interactive;
         }
     }
     if root.show-home: SlidePane {
-        index: 1;
+        index: 2;
         transition: root.transition;
 
         AppPages {
             active: parent.interactive;
         }
     }
-    if AppState.page == Page.ConfigError: ConfigErrorPage { }
 }

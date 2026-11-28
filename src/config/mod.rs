@@ -1,7 +1,7 @@
 use std::{
     fs,
     io::{self, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 use tempfile::NamedTempFile;
@@ -16,15 +16,45 @@ pub(crate) fn path() -> PathBuf {
     crate::working_dir().join("config.bin")
 }
 
-pub(crate) fn load() -> io::Result<Option<Config>> {
-    let bytes = match fs::read(path()) {
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum LoadError {
+    #[error(transparent)]
+    Read(io::Error),
+    #[error(transparent)]
+    Invalid(io::Error),
+}
+
+pub(crate) fn load() -> Result<Option<Config>, LoadError> {
+    load_from(&path())
+}
+
+fn load_from(path: &Path) -> Result<Option<Config>, LoadError> {
+    let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             return Ok(None);
         }
-        Err(error) => return Err(error),
+        Err(error) => return Err(LoadError::Read(error)),
     };
-    decode(&bytes).map(Some)
+    decode(&bytes).map(Some).map_err(LoadError::Invalid)
+}
+
+pub(crate) fn replace_invalid(
+    file: NamedTempFile,
+    path: &Path,
+) -> io::Result<()> {
+    match load_from(path) {
+        Err(LoadError::Invalid(_)) => file.persist(path)?,
+        Ok(None) => file.persist_noclobber(path)?,
+        Ok(Some(_)) => {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "已有可读取的配置，请重新打开应用",
+            ));
+        }
+        Err(LoadError::Read(error)) => return Err(error),
+    };
+    Ok(())
 }
 
 fn decode(bytes: &[u8]) -> io::Result<Config> {
@@ -81,6 +111,41 @@ fn validate(config: &Config) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recovery_replaces_invalid_data_and_preserves_a_valid_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.bin");
+        fs::write(&path, b"unrecognized format").unwrap();
+        assert!(matches!(load_from(&path), Err(LoadError::Invalid(_))));
+
+        let config = Config::default();
+        let contents = postcard::to_extend(&config, HEADER.to_vec()).unwrap();
+        let mut replacement = NamedTempFile::new_in(dir.path()).unwrap();
+        replacement.write_all(&contents).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"unrecognized format");
+        replace_invalid(replacement, &path).unwrap();
+        assert!(load_from(&path).unwrap().unwrap() == config);
+
+        let replacement = NamedTempFile::new_in(dir.path()).unwrap();
+        assert_eq!(
+            replace_invalid(replacement, &path).unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(fs::read(&path).unwrap(), contents);
+    }
+
+    #[test]
+    fn recovery_refuses_a_path_with_a_read_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.bin");
+        fs::create_dir(&path).unwrap();
+        assert!(matches!(load_from(&path), Err(LoadError::Read(_))));
+
+        let replacement = NamedTempFile::new_in(dir.path()).unwrap();
+        assert!(replace_invalid(replacement, &path).is_err());
+        assert!(path.is_dir());
+    }
 
     #[test]
     fn short_legacy_intervals_load_at_the_new_minimum() {

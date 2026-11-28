@@ -25,7 +25,7 @@ export component UpdatePanel inherits VerticalLayout {
     private property <bool> can-update: root.status == UpdateStatus.Available && UpdateState.can-install;
     private property <string> release-page: UpdateState.release.github-release-page;
     private property <length> version-width: max(0px, (root.width - Size.icon-base - 2 * Size.spacing-base) / 2);
-    private property <string> status-text: root.status == UpdateStatus.Checking ? "正在检查更新…"
+    private property <string> status-text: root.status == UpdateStatus.Checking ? "正在检查更新"
         : root.status == UpdateStatus.Latest ? "当前已是最新版本"
         : root.downloading ? "正在下载更新"
         : root.status == UpdateStatus.Verifying ? "正在验证签名"

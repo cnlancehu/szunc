@@ -4,7 +4,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 use super::{
     settings::{self, SaveReport, SystemChanges, SystemPreferences},
-    setup,
+    setup::{self, SetupMode},
 };
 use crate::{
     config::Config,
@@ -22,6 +22,7 @@ enum Command {
     InspectSetup(Reply<setup::SetupInfo>),
     ReadSystemPreferences(Reply<SystemPreferences>),
     Initialize(
+        SetupMode,
         Config,
         Option<Credentials>,
         SystemChanges,
@@ -112,7 +113,7 @@ impl Storage {
         result.await.map_err(|_| WORKER_STOPPED.to_owned())?
     }
 
-    pub(super) async fn inspect_setup(
+    pub(crate) async fn inspect_setup(
         &self,
     ) -> Result<setup::SetupInfo, String> {
         self.request(Command::InspectSetup).await
@@ -126,6 +127,7 @@ impl Storage {
 
     pub(crate) async fn initialize(
         &self,
+        mode: SetupMode,
         config: Config,
         credentials: Option<Credentials>,
         auto_start: Option<bool>,
@@ -136,7 +138,7 @@ impl Storage {
             captive_portal,
         };
         self.request(move |reply| {
-            Command::Initialize(config, credentials, changes, reply)
+            Command::Initialize(mode, config, credentials, changes, reply)
         })
         .await
     }
@@ -182,20 +184,24 @@ fn run(
                     let _ = reply.send(Ok(SystemPreferences::read()));
                 }
             }
-            Command::Initialize(next, credentials, changes, reply) => {
+            Command::Initialize(mode, next, credentials, changes, reply) => {
                 let current = config.borrow().clone();
-                let result = match current {
-                    Ok(None) => setup::save(next, credentials)
+                let result = match (current, mode) {
+                    (Ok(Some(_)), _) => Err("设置已经完成".into()),
+                    (Err(error), SetupMode::FirstRun) => Err(error),
+                    _ => setup::save(mode, next, credentials)
                         .map_err(|error| format!("{error:#}")),
-                    Ok(Some(_)) => Err("首次设置已经完成".to_owned()),
-                    Err(error) => Err(error),
                 };
                 let _ = reply.send(result.map(|saved| {
                     logs.enable_file();
-                    config.send_replace(Ok(Some(saved)));
-                    info!("首次设置已保存");
+                    let _ = config.send_replace(Ok(Some(saved)));
+                    let name = match mode {
+                        SetupMode::FirstRun => "首次设置已完成",
+                        SetupMode::Recover => "配置已手动恢复",
+                    };
+                    info!("{name}");
                     let mut report = SaveReport::default();
-                    report.saved.push("首次设置");
+                    report.saved.push(name);
                     changes.apply(&mut report);
                     report
                 }));
@@ -239,7 +245,7 @@ fn save_preferences(
     let mut report = SaveReport::default();
     if changed {
         let result = settings::save(&next).map(|()| {
-            config.send_replace(Ok(Some(next)));
+            let _ = config.send_replace(Ok(Some(next)));
         });
         report.record("应用配置", result);
     }

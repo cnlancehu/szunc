@@ -2,7 +2,7 @@ use slint::ComponentHandle;
 
 use super::{navigation, preferences};
 use crate::{
-    app::{SetupInfo, Storage},
+    app::{SetupInfo, SetupMode, Storage},
     logging::error,
     secret::Credentials,
     ui::{
@@ -11,12 +11,21 @@ use crate::{
     },
 };
 
-pub(super) fn bind(app: &App, info: SetupInfo, storage: Storage) {
+pub(super) fn bind(
+    app: &App,
+    info: SetupInfo,
+    storage: Storage,
+    mode: SetupMode,
+) {
     let setup = app.global::<SetupState>();
+    let recovering = mode == SetupMode::Recover;
+    setup.set_recovering(recovering);
     setup.set_storage_directory(
         crate::working_dir().to_string_lossy().as_ref().into(),
     );
-    setup.set_directory_has_other_files(info.directory_has_other_files);
+    setup.set_directory_has_other_files(
+        !recovering && info.directory_has_other_files,
+    );
     setup.set_has_saved_account(info.has_secret);
 
     let weak = app.as_weak();
@@ -48,6 +57,7 @@ pub(super) fn bind(app: &App, info: SetupInfo, storage: Storage) {
                 let result = async {
                     let report = storage
                         .initialize(
+                            mode,
                             config,
                             credentials,
                             auto_start,
@@ -81,7 +91,7 @@ pub(super) fn bind(app: &App, info: SetupInfo, storage: Storage) {
 }
 
 fn show_error(app: &App, error: impl std::fmt::Display + std::fmt::Debug) {
-    error!(details: error, "保存首次设置失败");
+    error!(details: error, "无法保存设置向导中的配置");
     app.global::<SetupState>().set_save_feedback(SaveFeedback {
         status: SaveStatus::Failed,
         message: format!("保存失败：{error}").into(),

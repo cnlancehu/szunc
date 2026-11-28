@@ -1,30 +1,78 @@
+import { IconSet } from "@lucide";
 import {
+    LFilledButton,
+    LRectangle,
     LVerticalScrollView,
     LStatusMessage,
     LText,
 } from "@ui/components.slint";
 import { LogLevel } from "@ui/logging.slint";
-import { AppState } from "@ui/state.slint";
 import { FontWeight, Palette, Size } from "@ui/style.slint";
+import { ConfigErrorState } from "state.slint";
 
 export component ConfigErrorPage inherits LVerticalScrollView {
-    spacing: Size.spacing-base;
+    in property <bool> active;
+
+    spacing: Size.spacing-lg;
+    content-padding-right: Size.spacing-lg;
 
     LStatusMessage {
         level: LogLevel.Error;
-        text: "无法打开配置文件";
+        text: ConfigErrorState.recoverable ? "配置文件无效" : "无法读取配置文件";
         font-size: Size.text-2xl;
         font-weight: FontWeight.semibold;
     }
 
-    LText {
-        text: AppState.config-error;
-        wrap: char-wrap;
+    LRectangle {
+        background: Palette.panel-inset;
+        border-color: Palette.panel-border;
+        border-width: 1px;
+        border-radius: Size.radius-md;
+
+        VerticalLayout {
+            padding: Size.spacing-base;
+            spacing: Size.spacing-xs;
+
+            LText {
+                text: ConfigErrorState.path;
+                wrap: char-wrap;
+                font-weight: FontWeight.semibold;
+            }
+
+            LText {
+                text: ConfigErrorState.message;
+                wrap: char-wrap;
+                color: Palette.gray3;
+                font-size: Size.text-hs;
+            }
+        }
     }
 
     LText {
-        text: "请检查上面的配置文件路径和读取权限后重新打开";
+        text: ConfigErrorState.recoverable
+            ? "版本更新或程序崩溃都可能导致配置文件无法读取，但我们可以重新设置。"
+            : "请检查文件路径和访问权限，再重新打开应用。";
+        wrap: word-wrap;
         color: Palette.gray3;
         font-size: Size.text-hs;
+    }
+
+    if ConfigErrorState.recoverable: HorizontalLayout {
+        alignment: start;
+
+        LFilledButton {
+            text: ConfigErrorState.preparing ? "正在准备" : "重新设置";
+            icon: IconSet.Settings;
+            primary-color: Palette.action;
+            radius: Size.radius-sm;
+            enabled: !ConfigErrorState.preparing && active;
+            clicked => { ConfigErrorState.reconfigure(); }
+        }
+    }
+
+    if ConfigErrorState.feedback != "": LStatusMessage {
+        level: LogLevel.Error;
+        text: ConfigErrorState.feedback;
+        accessible-live-region: polite;
     }
 }

@@ -1,4 +1,5 @@
 mod about;
+mod config_error;
 mod initialize;
 mod logs;
 mod navigation;

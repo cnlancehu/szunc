@@ -50,7 +50,7 @@ export component InitializePage inherits VerticalLayout {
     changed active => { if !root.active { account.password = ""; } }
 
     LText {
-        text: "首次设置";
+        text: SetupState.recovering ? "重新设置" : "首次设置";
         color: Palette.gray3;
         font-size: Size.text-hs;
     }
@@ -147,7 +147,7 @@ export component InitializePage inherits VerticalLayout {
         }
 
         next := LFilledButton {
-            text: root.saving ? "正在保存…" : root.last-step ? "保存设置"
+            text: root.saving ? "正在保存" : root.last-step ? "保存设置"
                 : warning.selected ? "仍然继续" : directory.selected ? "确认目录" : "下一步";
             icon: root.last-step ? IconSet.Save : IconSet.ChevronRight;
             enabled: root.interactive && (!account.selected || (account.username != "" && account.password != ""));

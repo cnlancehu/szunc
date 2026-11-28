@@ -1,8 +1,8 @@
 use slint::ComponentHandle;
 
-use super::initialize;
+use super::{config_error, initialize};
 use crate::{
-    app::{Startup, Storage},
+    app::{SetupInfo, SetupMode, Startup, Storage},
     ui::{App, AppState, Config, Page},
 };
 
@@ -12,23 +12,30 @@ pub(in crate::ui) fn open_startup(
     startup: Startup,
     storage: &Storage,
 ) -> bool {
-    let state = app.global::<AppState>();
     match startup {
         Startup::Ready { config, hidden } => {
             show_home(app, config);
             hidden
         }
         Startup::Setup(info) => {
-            initialize::bind(app, info, storage.clone());
-            state.set_page(Page::Setup);
+            show_setup(app, info, storage.clone(), SetupMode::FirstRun);
             false
         }
-        Startup::ConfigError(detail) => {
-            state.set_config_error(detail.into());
-            state.set_page(Page::ConfigError);
+        Startup::ConfigError(error) => {
+            config_error::show(app, error, storage);
             false
         }
     }
+}
+
+pub(super) fn show_setup(
+    app: &App,
+    info: SetupInfo,
+    storage: Storage,
+    mode: SetupMode,
+) {
+    initialize::bind(app, info, storage, mode);
+    app.global::<AppState>().set_page(Page::Setup);
 }
 
 pub(super) fn show_home(app: &App, config: Config) {

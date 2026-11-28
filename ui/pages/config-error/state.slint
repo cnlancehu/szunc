@@ -1,0 +1,8 @@
+export global ConfigErrorState {
+    in property <string> path;
+    in property <string> message;
+    in property <bool> recoverable;
+    in property <bool> preparing;
+    in property <string> feedback;
+    callback reconfigure();
+}

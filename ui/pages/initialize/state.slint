@@ -5,6 +5,7 @@ export global SetupState {
     in property <string> storage-directory;
     in property <bool> directory-has-other-files;
     in property <bool> has-saved-account;
+    in property <bool> recovering;
     in-out property <SaveFeedback> save-feedback;
     callback complete-setup(config: Config, username: string, password: string, auto-start: bool, disable-captive-portal-popup: bool);
 }

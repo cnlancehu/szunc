@@ -11,6 +11,12 @@ pub(crate) struct SetupInfo {
     pub has_secret: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SetupMode {
+    FirstRun,
+    Recover,
+}
+
 // Called on the storage thread because credential stores can prompt the user.
 pub(super) fn inspect() -> SetupInfo {
     let has_secret = match secret::read() {
@@ -40,6 +46,7 @@ fn directory_has_other_files() -> bool {
 }
 
 pub(super) fn save(
+    mode: SetupMode,
     config: Config,
     credentials: Option<Credentials>,
 ) -> Result<Config> {
@@ -53,7 +60,14 @@ pub(super) fn save(
             "系统凭据库中的账号已移除，请重新打开首次设置"
         );
     }
-    file.persist_noclobber(config::path())
-        .context("无法在数据目录创建 config.bin")?;
+    let path = config::path();
+    match mode {
+        SetupMode::FirstRun => {
+            file.persist_noclobber(path)
+                .context("无法在数据目录创建 config.bin")?;
+        }
+        SetupMode::Recover => config::replace_invalid(file, &path)
+            .context("无法替换 config.bin")?,
+    }
     Ok(config)
 }
