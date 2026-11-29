@@ -8,6 +8,8 @@ use std::{
 use anyhow::{Context, Result};
 use tempfile::{Builder, TempDir};
 
+use super::UPDATE_PATH_PREFIX;
+
 pub(crate) struct PreparedUpdate {
     _directory: TempDir,
     destination: PathBuf,
@@ -31,7 +33,7 @@ pub(super) fn prepare(
     let destination = executable;
     let parent = destination.parent().context("无法确定应用的安装目录")?;
     let directory = Builder::new()
-        .prefix(".szunc-update-")
+        .prefix(UPDATE_PATH_PREFIX)
         .tempdir_in(parent)
         .context("无法在安装目录创建更新临时文件")?;
     let staged = stage(data, executable, directory.path())?;

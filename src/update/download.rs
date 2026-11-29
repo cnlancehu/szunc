@@ -1,8 +1,10 @@
+mod progress;
+
 use std::{
     io::SeekFrom,
     ops::Range,
     path::{Path, PathBuf},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use anyhow::{Context, Result, ensure};
@@ -16,21 +18,87 @@ use reqwest::{
 };
 use tokio::{
     fs,
-    io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt},
+    io::{AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt},
     time::sleep,
 };
 
+use self::progress::{DownloadProgress, ProgressCallback};
+use super::{UPDATE_PATH_PREFIX, verify::SIGNATURE_SIZE};
+use crate::networking::public_client;
+
 const ARTIFACT_LIMIT: usize = 256 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(10 * 60);
-const PROGRESS_INTERVAL: Duration = Duration::from_millis(50);
+const SMALL_REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+const BINARY_ACCEPT: &str = "application/octet-stream";
 
-#[derive(Debug, thiserror::Error)]
-#[error("服务器无法继续提供同一文件的剩余内容")]
-struct RangeRejected;
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+enum DownloadError {
+    #[error("服务器无法继续提供同一文件的剩余内容")]
+    RangeRejected,
+    #[error("传输提前结束")]
+    Interrupted,
+    #[error("响应内容过大")]
+    BodyTooLarge,
+}
 
-#[derive(Debug, thiserror::Error)]
-#[error("传输提前结束")]
-struct Interrupted;
+pub(super) struct DownloadedAsset {
+    pub(super) content: Vec<u8>,
+    pub(super) signature: [u8; SIGNATURE_SIZE],
+}
+
+pub(super) async fn fetch_update(
+    download_link: &str,
+    signature_download_link: &str,
+    on_progress: &mut ProgressCallback<'_>,
+) -> Result<DownloadedAsset> {
+    let client = public_client();
+    let signature: [u8; SIGNATURE_SIZE] = get_small(
+        client,
+        signature_download_link,
+        BINARY_ACCEPT,
+        SIGNATURE_SIZE,
+    )
+    .await
+    .context("无法下载更新签名")?
+    .try_into()
+    .map_err(|_| anyhow::anyhow!("更新签名长度无效"))?;
+    let directory =
+        crate::working_dir().join(format!("{UPDATE_PATH_PREFIX}cache"));
+    let content = download_artifact(
+        client,
+        download_link,
+        &signature,
+        &directory,
+        on_progress,
+    )
+    .await
+    .context("无法下载更新文件")?;
+    Ok(DownloadedAsset { content, signature })
+}
+
+pub(super) async fn get_small(
+    client: &Client,
+    url: &str,
+    accept: &str,
+    limit: usize,
+) -> Result<Vec<u8>> {
+    retry(|| async {
+        let response = client
+            .get(url)
+            .header(ACCEPT, accept)
+            .timeout(SMALL_REQUEST_TIMEOUT)
+            .send()
+            .await?
+            .error_for_status()?;
+        ensure!(
+            response.status().is_success(),
+            "服务器返回 HTTP {}",
+            response.status()
+        );
+        read_body(response, limit, None).await
+    })
+    .await
+}
 
 struct PartialDownload {
     path: PathBuf,
@@ -122,15 +190,15 @@ impl<'a> RangedArtifact<'a> {
         &self,
         file: &mut fs::File,
         position: &mut u64,
-        on_progress: &mut impl FnMut(u64, Option<u64>),
+        progress: &mut DownloadProgress<'_>,
     ) -> Result<()> {
-        let mut response = request(self.client, self.url)
+        let response = request(self.client, self.url)
             .header(RANGE, format!("bytes={}-{}", *position, self.size - 1))
             .header(IF_RANGE, self.etag.clone())
             .send()
             .await?;
         if response.status() == StatusCode::RANGE_NOT_SATISFIABLE {
-            return Err(RangeRejected.into());
+            return Err(DownloadError::RangeRejected.into());
         }
         response.error_for_status_ref()?;
         if response.status() != StatusCode::PARTIAL_CONTENT
@@ -139,24 +207,21 @@ impl<'a> RangedArtifact<'a> {
                 != Some((*position..self.size, self.size))
             || response.headers().get(ETAG) != Some(&self.etag)
         {
-            return Err(RangeRejected.into());
+            return Err(DownloadError::RangeRejected.into());
         }
 
-        let mut last_progress = Instant::now();
-        while let Some(chunk) = response.chunk().await? {
-            let len = chunk.len() as u64;
-            if len > self.size - *position {
-                return Err(RangeRejected.into());
-            }
-            file.write_all(&chunk).await?;
-            *position += len;
-            if last_progress.elapsed() >= PROGRESS_INTERVAL {
-                on_progress(*position, Some(self.size));
-                last_progress = Instant::now();
-            }
+        let result =
+            copy_body(response, file, position, self.size, Some(progress))
+                .await;
+        if let Err(error) = &result
+            && error.downcast_ref::<DownloadError>()
+                == Some(&DownloadError::BodyTooLarge)
+        {
+            return Err(DownloadError::RangeRejected.into());
         }
+        result?;
         if *position != self.size {
-            return Err(Interrupted.into());
+            return Err(DownloadError::Interrupted.into());
         }
         Ok(())
     }
@@ -164,7 +229,7 @@ impl<'a> RangedArtifact<'a> {
     async fn download(
         &self,
         cache: &PartialDownload,
-        on_progress: &mut impl FnMut(u64, Option<u64>),
+        on_progress: &mut ProgressCallback<'_>,
     ) -> Result<Vec<u8>> {
         let mut file = fs::OpenOptions::new()
             .read(true)
@@ -179,12 +244,13 @@ impl<'a> RangedArtifact<'a> {
             position = 0;
         }
         file.seek(SeekFrom::Start(position)).await?;
-        on_progress(position, Some(self.size));
+        let mut progress =
+            DownloadProgress::new(on_progress, position, Some(self.size));
 
         let mut retries = Retries::new();
         while position < self.size {
             let result = self
-                .read_remaining(&mut file, &mut position, on_progress)
+                .read_remaining(&mut file, &mut position, &mut progress)
                 .await;
             file.flush().await?;
             match result {
@@ -197,17 +263,17 @@ impl<'a> RangedArtifact<'a> {
         let mut data = Vec::with_capacity(self.size as usize);
         file.take(self.size + 1).read_to_end(&mut data).await?;
         ensure!(data.len() as u64 == self.size, "更新文件长度不符");
-        on_progress(self.size, Some(self.size));
+        progress.finish(self.size);
         Ok(data)
     }
 }
 
-pub(super) async fn download_artifact(
+async fn download_artifact(
     client: &Client,
     url: &str,
     signature: &[u8],
     directory: &Path,
-    mut on_progress: impl FnMut(u64, Option<u64>),
+    on_progress: &mut ProgressCallback<'_>,
 ) -> Result<Vec<u8>> {
     let probe = retry(|| async {
         let response = request(client, url)
@@ -222,23 +288,37 @@ pub(super) async fn download_artifact(
     .await?;
 
     let ranged = RangedArtifact::from_probe(client, url, &probe);
-    let mut initial = (probe.status() == StatusCode::OK).then_some(probe);
+    let initial = (probe.status() == StatusCode::OK).then_some(probe);
     if let Some(artifact) = ranged {
         ensure!(artifact.size <= ARTIFACT_LIMIT as u64, "响应内容过大");
         let identity = artifact.identity(signature);
         let cache = PartialDownload::open(directory, identity.as_ref())
             .await
             .context("无法打开更新下载缓存")?;
-        match artifact.download(&cache, &mut on_progress).await {
+        match artifact.download(&cache, on_progress).await {
             Ok(data) => {
                 cache.clear().await?;
                 return Ok(data);
             }
-            Err(error) if error.is::<RangeRejected>() => cache.clear().await?,
+            Err(error)
+                if error.downcast_ref::<DownloadError>()
+                    == Some(&DownloadError::RangeRejected) =>
+            {
+                cache.clear().await?;
+            }
             Err(error) => return Err(error),
         }
     }
 
+    download_full(client, url, initial, on_progress).await
+}
+
+async fn download_full(
+    client: &Client,
+    url: &str,
+    mut initial: Option<Response>,
+    on_progress: &mut ProgressCallback<'_>,
+) -> Result<Vec<u8>> {
     let mut retries = Retries::new();
     loop {
         let result = async {
@@ -253,7 +333,7 @@ pub(super) async fn download_artifact(
                     && identity_encoding(&response),
                 "更新文件响应无效"
             );
-            read_body(response, ARTIFACT_LIMIT, &mut on_progress).await
+            read_body(response, ARTIFACT_LIMIT, Some(on_progress)).await
         }
         .await;
         match result {
@@ -266,7 +346,7 @@ pub(super) async fn download_artifact(
 fn request(client: &Client, url: &str) -> RequestBuilder {
     client
         .get(url)
-        .header(ACCEPT, "application/octet-stream")
+        .header(ACCEPT, BINARY_ACCEPT)
         .header(ACCEPT_ENCODING, "identity")
         .timeout(DOWNLOAD_TIMEOUT)
 }
@@ -292,7 +372,7 @@ fn content_range(response: &Response) -> Option<(Range<u64>, u64)> {
         .then(|| (first..last + 1, size))
 }
 
-pub(super) async fn retry<T, F: Future<Output = Result<T>>>(
+async fn retry<T, F: Future<Output = Result<T>>>(
     mut attempt: impl FnMut() -> F,
 ) -> Result<T> {
     let mut retries = Retries::new();
@@ -324,7 +404,7 @@ impl Retries {
 }
 
 fn retryable(error: &anyhow::Error) -> bool {
-    error.is::<Interrupted>()
+    error.downcast_ref::<DownloadError>() == Some(&DownloadError::Interrupted)
         || error.downcast_ref::<reqwest::Error>().is_some_and(|error| {
             match error.status() {
                 Some(status) => {
@@ -346,32 +426,134 @@ fn retryable(error: &anyhow::Error) -> bool {
         })
 }
 
-pub(super) async fn read_body(
-    mut response: Response,
+async fn read_body(
+    response: Response,
     limit: usize,
-    mut on_progress: impl FnMut(u64, Option<u64>),
+    on_progress: Option<&mut ProgressCallback<'_>>,
 ) -> Result<Vec<u8>> {
     let total = response.content_length();
-    ensure!(
-        total.is_none_or(|size| size <= limit as u64),
-        "响应内容过大"
-    );
+    if total.is_some_and(|size| size > limit as u64) {
+        return Err(DownloadError::BodyTooLarge.into());
+    }
     let mut data = Vec::new();
-    let mut last = Instant::now();
-    on_progress(0, total);
-
-    while let Some(chunk) = response.chunk().await? {
-        ensure!(chunk.len() <= limit - data.len(), "响应内容过大");
-        data.extend_from_slice(&chunk);
-        if last.elapsed() >= PROGRESS_INTERVAL {
-            on_progress(data.len() as u64, total);
-            last = Instant::now();
-        }
+    let mut received = 0;
+    let mut progress =
+        on_progress.map(|report| DownloadProgress::new(report, 0, total));
+    copy_body(
+        response,
+        &mut data,
+        &mut received,
+        limit as u64,
+        progress.as_mut(),
+    )
+    .await?;
+    if total.is_some_and(|size| size != received) {
+        return Err(DownloadError::Interrupted.into());
     }
-
-    if total.is_some_and(|size| size != data.len() as u64) {
-        return Err(Interrupted.into());
+    if let Some(progress) = progress {
+        progress.finish(received);
     }
-    on_progress(data.len() as u64, total);
     Ok(data)
+}
+
+async fn copy_body(
+    mut response: Response,
+    output: &mut (impl AsyncWrite + Unpin),
+    received: &mut u64,
+    limit: u64,
+    mut progress: Option<&mut DownloadProgress<'_>>,
+) -> Result<()> {
+    loop {
+        let chunk = if let Some(progress) = progress.as_deref_mut() {
+            tokio::select! {
+                biased;
+                _ = progress.tick(*received) => continue,
+                chunk = response.chunk() => chunk?,
+            }
+        } else {
+            response.chunk().await?
+        };
+        let Some(chunk) = chunk else { return Ok(()) };
+        if chunk.len() as u64 > limit - *received {
+            return Err(DownloadError::BodyTooLarge.into());
+        }
+        output.write_all(&chunk).await?;
+        *received += chunk.len() as u64;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::Ipv4Addr;
+
+    use tokio::{
+        io::{AsyncBufReadExt, BufReader},
+        net::TcpListener,
+        time::timeout,
+    };
+
+    use super::*;
+
+    #[tokio::test]
+    async fn mismatched_etag_clears_the_partial_and_retries_without_a_range() {
+        let listener =
+            TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let url = format!("http://{}/artifact", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            for (range, reply) in [
+                (
+                    "range: bytes=0-0\r\n",
+                    "206 Partial Content\r\nConnection: close\r\nContent-Range: bytes 0-0/6\r\nETag: \"first\"\r\nContent-Length: 1\r\n\r\nu",
+                ),
+                (
+                    "range: bytes=0-5\r\n",
+                    "206 Partial Content\r\nConnection: close\r\nContent-Range: bytes 0-5/6\r\nETag: \"changed\"\r\nContent-Length: 6\r\n\r\nupdate",
+                ),
+                (
+                    "",
+                    "200 OK\r\nConnection: close\r\nContent-Length: 6\r\n\r\nupdate",
+                ),
+            ] {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut reader = BufReader::new(&mut socket);
+                let mut requested_range = String::new();
+                loop {
+                    let mut line = String::new();
+                    let len = reader.read_line(&mut line).await.unwrap();
+                    if len == 0 || line == "\r\n" {
+                        break;
+                    }
+                    if line.to_ascii_lowercase().starts_with("range:") {
+                        requested_range = line;
+                    }
+                }
+                assert_eq!(requested_range.to_ascii_lowercase(), range);
+                let response = format!("HTTP/1.1 {reply}");
+                socket.write_all(response.as_bytes()).await.unwrap();
+            }
+        });
+
+        let directory = tempfile::tempdir().unwrap();
+        let client = Client::builder().no_proxy().build().unwrap();
+        let result = timeout(
+            Duration::from_secs(5),
+            download_artifact(
+                &client,
+                &url,
+                &[0; SIGNATURE_SIZE],
+                directory.path(),
+                &mut |_| {},
+            ),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(result, b"update");
+        assert!(
+            !fs::try_exists(directory.path().join("download.part"))
+                .await
+                .unwrap()
+        );
+        server.await.unwrap();
+    }
 }

@@ -1,23 +1,16 @@
-use std::{cmp::Ordering, time::Duration};
+use std::cmp::Ordering;
 
-use anyhow::{Context as _, Result, ensure};
-use reqwest::{Response, header::ACCEPT};
+use anyhow::{Context as _, Result};
 use semver::Version;
 use serde::Deserialize;
 
-use super::{
-    UPDATE_ARTIFACT,
-    download::{download_artifact, read_body, retry},
-};
+use super::{UPDATE_ARTIFACT, download::get_small};
 use crate::networking::public_client;
 
 const LATEST_RELEASE_API: &str =
     "https://git.lance.hk/api/v1/repos/Lance/szunc-releases/releases/latest";
 
-const CHECK_TIMEOUT: Duration = Duration::from_secs(15);
-
 const RELEASE_LIMIT: usize = 1024 * 1024;
-const SIGNATURE_SIZE: usize = 64;
 
 #[derive(Deserialize)]
 struct Release {
@@ -40,8 +33,8 @@ pub(crate) enum CheckResult {
 #[derive(Clone)]
 pub(crate) struct AvailableUpdate {
     pub version: String,
-    download_link: String,
-    signature_download_link: String,
+    pub(super) download_link: String,
+    pub(super) signature_download_link: String,
 }
 
 impl AvailableUpdate {
@@ -53,22 +46,15 @@ impl AvailableUpdate {
     }
 }
 
-pub(super) struct DownloadedAsset {
-    pub content: Vec<u8>,
-    pub signature: Vec<u8>,
-}
-
 pub(crate) async fn check() -> Result<CheckResult> {
-    let bytes = retry(|| async {
-        let response =
-            get(LATEST_RELEASE_API, "application/json", CHECK_TIMEOUT)
-                .await
-                .context("无法获取最新发行信息")?;
-        read_body(response, RELEASE_LIMIT, |_, _| {})
-            .await
-            .context("无法读取发行信息")
-    })
-    .await?;
+    let bytes = get_small(
+        public_client(),
+        LATEST_RELEASE_API,
+        "application/json",
+        RELEASE_LIMIT,
+    )
+    .await
+    .context("无法获取最新发行信息")?;
     let release = serde_json::from_slice(&bytes).context("无法解析发行信息")?;
     select_update(release, crate::VERSION)
 }
@@ -102,49 +88,4 @@ fn find_asset(assets: &[Asset], name: &str) -> Option<String> {
         .iter()
         .find(|asset| asset.name == name)
         .map(|asset| asset.browser_download_url.clone())
-}
-
-pub(super) async fn download(
-    update: &AvailableUpdate,
-    on_progress: impl FnMut(u64, Option<u64>),
-) -> Result<DownloadedAsset> {
-    let signature = retry(|| async {
-        let response = get(
-            &update.signature_download_link,
-            "application/octet-stream",
-            CHECK_TIMEOUT,
-        )
-        .await?;
-        read_body(response, SIGNATURE_SIZE, |_, _| {}).await
-    })
-    .await
-    .context("无法下载更新签名")?;
-    ensure!(signature.len() == SIGNATURE_SIZE, "更新签名长度无效");
-
-    let content = download_artifact(
-        public_client(),
-        &update.download_link,
-        &signature,
-        &crate::working_dir().join(".szunc-update-cache"),
-        on_progress,
-    )
-    .await
-    .context("无法下载更新文件")?;
-    Ok(DownloadedAsset { content, signature })
-}
-
-async fn get(url: &str, accept: &str, timeout: Duration) -> Result<Response> {
-    let response = public_client()
-        .get(url)
-        .header(ACCEPT, accept)
-        .timeout(timeout)
-        .send()
-        .await?
-        .error_for_status()?;
-    ensure!(
-        response.status().is_success(),
-        "服务器返回 HTTP {}",
-        response.status()
-    );
-    Ok(response)
 }
