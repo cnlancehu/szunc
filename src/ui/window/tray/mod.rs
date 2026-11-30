@@ -30,17 +30,15 @@ impl Tray {
 
     pub(super) fn bind(app: slint::Weak<App>) {
         let menu_app = app.clone();
-        MenuEvent::set_event_handler(Some(move |event: MenuEvent| match event
-            .id
-            .0
-            .as_str()
-        {
-            SHOW => show(menu_app.clone()),
-            QUIT => {
-                let _ = slint::quit_event_loop();
-            }
-            _ => {}
-        }));
+        MenuEvent::set_event_handler(Some(Arc::new(
+            move |event: MenuEvent| match event.id.0.as_str() {
+                SHOW => show(menu_app.clone()),
+                QUIT => {
+                    let _ = slint::quit_event_loop();
+                }
+                _ => {}
+            },
+        )));
 
         TrayIconEvent::set_event_handler(Some(move |event| {
             if let TrayIconEvent::Click {
