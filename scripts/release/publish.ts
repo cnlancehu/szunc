@@ -1,6 +1,6 @@
 import { $ } from "bun";
 import { basename, join } from "node:path";
-import { appVersion } from "../project";
+import { appVersion, root } from "../project";
 import { artifacts, dist } from "./artifacts";
 import { signArtifacts } from "./sign";
 
@@ -8,6 +8,11 @@ const forgejoReleases =
     "https://git.lance.hk/api/v1/repos/Lance/szunc-releases/releases";
 const forgejoReleaseBranch = "main";
 const mirrorOrigin = "https://szunc.cn-nb2.rains3.com";
+const installerTemplates = [
+    "install.ps1",
+    "linux-install.sh",
+    "macos-install.sh",
+];
 
 type ForgejoAssetStorage = "forgejo" | "s3";
 
@@ -21,7 +26,6 @@ type ForgejoAsset = {
 type ForgejoRelease = {
     id: number;
     draft: boolean;
-    body: string;
     assets: ForgejoAsset[];
 };
 
@@ -123,7 +127,6 @@ export async function publishForgejo(
     token: string,
     prerelease: boolean,
     files: string[],
-    marker: string,
     storage: ForgejoAssetStorage,
 ) {
     async function forgejo(path: string, init?: RequestInit) {
@@ -158,16 +161,13 @@ export async function publishForgejo(
                 tag_name: tag,
                 target_commitish: forgejoReleaseBranch,
                 name: tag,
-                body: marker,
                 draft: true,
+                hide_archive_links: true,
                 prerelease,
             }),
         });
     }
     const release = (await (await check(response)).json()) as ForgejoRelease;
-    if (!release.body?.includes(marker)) {
-        throw new Error(`Forgejo release ${tag} belongs to a different build`);
-    }
 
     for (const path of files) {
         const name = basename(path);
@@ -249,15 +249,28 @@ export async function release() {
     const names = targets.flatMap(({ download, update }) =>
         update ? [download, update] : [download],
     );
-    const files = [...new Set(names)].map((name) => join(dist, name));
-    for (const path of files) {
+    const buildFiles = [...new Set(names)].map((name) => join(dist, name));
+    for (const path of buildFiles) {
         if (!(await Bun.file(path).exists())) {
             throw new Error(`Missing release artifact: ${path}`);
         }
     }
-    await signArtifacts(files);
-    const signatures = files.map((path) => `${path}.sig`);
-    const releaseFiles = [...files, ...signatures];
+    const installerFiles: string[] = [];
+    for (const name of installerTemplates) {
+        const template = Buffer.from(
+            await Bun.file(join(root, "package", name)).bytes(),
+        ).toString("utf8");
+        const path = join(dist, name);
+        await Bun.write(path, template.replaceAll("__VERSION__", tag));
+        installerFiles.push(path);
+    }
+    const icon = join(dist, "icon.svg");
+    await Bun.write(icon, Bun.file(join(root, "assets", "szunc-icon.svg")));
+    installerFiles.push(icon);
+
+    await signArtifacts(buildFiles);
+    const signatures = buildFiles.map((path) => `${path}.sig`);
+    const releaseFiles = [...buildFiles, ...installerFiles, ...signatures];
 
     await publishGitHubDraft(
         tag,
@@ -268,17 +281,5 @@ export async function release() {
         releaseFiles,
     );
 
-    // The signatures identify the exact artifacts on a release job retry.
-    const releaseHash = new Bun.CryptoHasher("sha256").update(GITHUB_SHA);
-    for (const path of signatures)
-        releaseHash.update(await Bun.file(path).bytes());
-    const marker = `<!-- szunc-release: ${releaseHash.digest("hex")} -->`;
-    await publishForgejo(
-        tag,
-        FORGEJO_TOKEN,
-        prerelease,
-        releaseFiles,
-        marker,
-        storage,
-    );
+    await publishForgejo(tag, FORGEJO_TOKEN, prerelease, releaseFiles, storage);
 }
