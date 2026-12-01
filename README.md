@@ -1,9 +1,11 @@
 # SZU Net Client
 
-_**Part of Lance Experiments**_
+SZU Net Client，是使用 Rust 开发的深圳大学校园网客户端，免费且开源。教工区 / 宿舍区通用，自带适用于 Windows、macOS 的开机自启，以及电脑唤醒、网络变化时的自动重连功能。
 
-Shenzhen University Campus Network Client
+## 使用指南
 
-深圳大学校园网客户端
+对于**使用指南及下载**，请查看 [文档](https://lance.hk/szunc/)
 
-# [文档 / 下载](https://lance.hk/szunc/)
+## 下载方式
+
+由于网络原因，程序使用 [git.lance.hk](https://git.lance.hk/Lance/szunc-releases/releases) 进行分发，你也可以从 [Github Releases](https://github.com/cnlancehu/szunc/releases) 下载。
