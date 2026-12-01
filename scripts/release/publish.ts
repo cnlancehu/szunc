@@ -257,11 +257,16 @@ export async function release() {
     }
     const installerFiles: string[] = [];
     for (const name of installerTemplates) {
-        const template = Buffer.from(
-            await Bun.file(join(root, "package", name)).bytes(),
-        ).toString("utf8");
+        const template = await Bun.file(join(root, "package", name)).text();
+        const script =
+            name === "install.ps1"
+                ? template.replace(
+                      /^([ \t]*\$version = ')[^'\r\n]+'/m,
+                      (_, prefix: string) => `${prefix}${tag}'`,
+                  )
+                : template.replaceAll("__VERSION__", tag);
         const path = join(dist, name);
-        await Bun.write(path, template.replaceAll("__VERSION__", tag));
+        await Bun.write(path, script);
         installerFiles.push(path);
     }
     const icon = join(dist, "icon.svg");
