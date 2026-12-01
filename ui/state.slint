@@ -1,6 +1,6 @@
-import { Config } from "config.slint";
+import { AutoStartState, Config, SystemPreferences } from "preferences.slint";
 
-export { Config }
+export { AutoStartState, Config, SystemPreferences }
 export {
     ResizeDirection,
     WindowActions,
@@ -20,13 +20,6 @@ export { SaveFeedback, SaveStatus } from "save-feedback.slint";
 
 export enum Page { Starting, Setup, Home, ConfigError }
 export enum ConnectionStatus { Connecting, Online, Offline }
-export enum AutoStartState { Unavailable, Unreadable, Disabled, Enabled, RequiresApproval }
-export struct SystemPreferences {
-    initialized: bool,
-    auto-start: AutoStartState,
-    captive-portal-readable: bool,
-    captive-portal-disabled: bool,
-}
 
 export global AppInfo {
     out property <string> name: "SZU Net Client";
@@ -36,9 +29,9 @@ export global AppInfo {
 export global AppState {
     in property <Page> page: Page.Starting;
     in property <Config> config;
+    in property <SystemPreferences> system-preferences;
     in property <ConnectionStatus> connection-status: ConnectionStatus.Connecting;
     in property <bool> network-check-in-progress;
-    in property <SystemPreferences> system-preferences;
     out property <bool> auto-start-available: system-preferences.auto-start != AutoStartState.Unavailable;
     out property <bool> auto-start-readable: auto-start-available
         && system-preferences.auto-start != AutoStartState.Unreadable;

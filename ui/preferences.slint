@@ -1,0 +1,25 @@
+// Application settings stored in config.bin.
+@rust-attr(derive(serde::Serialize, serde::Deserialize))
+export struct Config {
+    drcom-enhanced-security: bool = true,
+    exit-behavior: bool = true,
+    reconnect-interval-seconds: int = 60,
+    trigger-network-events: bool = true,
+    trigger-power-events: bool = true,
+}
+
+export enum AutoStartState {
+    Unavailable,
+    Unreadable,
+    Disabled,
+    Enabled,
+    RequiresApproval,
+}
+
+// The current system settings and their availability.
+export struct SystemPreferences {
+    initialized: bool,
+    auto-start: AutoStartState,
+    captive-portal-readable: bool,
+    captive-portal-disabled: bool,
+}
