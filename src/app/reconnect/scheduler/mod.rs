@@ -13,17 +13,17 @@ use tokio::{
 
 use self::checks::ActiveCheck;
 use super::{
-    CheckResult, ConnectionState, ConnectionStatus, ManualReply, ReconnectTask,
-    Scheduler,
+    ConnectionState, ConnectionStatus, ManualReply, ReconnectTask, Scheduler,
 };
 use crate::{
     app::{
-        connection::{self, NetworkCheck},
+        connection::{self, NetworkOutcome},
         storage::Configuration,
     },
     config::Config,
-    logging::error,
 };
+
+const TIMER_TRIGGER: &str = "Triggered by Timer";
 
 impl Scheduler {
     pub(in crate::app) fn start(
@@ -42,13 +42,9 @@ impl Scheduler {
         mut configurations: watch::Receiver<Configuration>,
         mut automatic_mode: watch::Receiver<bool>,
         mut stopping: oneshot::Receiver<()>,
-        probe: impl Fn(
-            Configuration,
-            NetworkCheck,
-            watch::Sender<ConnectionState>,
-        ) -> F,
+        probe: impl Fn(Configuration, watch::Sender<ConnectionState>) -> F,
     ) where
-        F: Future<Output = CheckResult> + Send + 'static,
+        F: Future<Output = anyhow::Result<NetworkOutcome>> + Send + 'static,
     {
         let mut automatic = *automatic_mode.borrow_and_update();
         let mut config = configurations.borrow_and_update().clone();
@@ -64,7 +60,7 @@ impl Scheduler {
                 saved.is_some_and(|config| config.trigger_network_events);
             let watch_power =
                 saved.is_some_and(|config| config.trigger_power_events);
-            tokio::select! {
+            let trigger = tokio::select! {
                 biased;
                 _ = &mut stopping => break,
                 enabled = automatic_mode.changed(), if !automatic => {
@@ -96,6 +92,7 @@ impl Scheduler {
                         check.cancel().await;
                         self.state.send_replace(ConnectionState { checking: true, status: ConnectionStatus::Connecting });
                     }
+                    "Triggered by Network events"
                 }
                 _ = check.complete(&self.state), if !check.is_idle() => {
                     deadline = next_deadline(interval);
@@ -107,19 +104,22 @@ impl Scheduler {
                         continue;
                     }
                     check.add_manual(request.reply);
+                    "Manually triggered"
                 }
-                _ = ready(()), if startup_pending => {}
+                _ = ready(()), if startup_pending => "Startup check",
                 _ = receive_event(&mut self.resumed) => {
                     if !watch_power { continue; }
+                    "Triggered by Power events"
                 }
-                _ = wait_for_tick(deadline) => {}
-            }
+                _ = wait_for_tick(deadline) => TIMER_TRIGGER,
+            };
 
             startup_pending = false;
             deadline = None;
             if check.is_idle() {
                 check.start(
-                    probe(config.clone(), check.reason(), self.state.clone()),
+                    trigger,
+                    probe(config.clone(), self.state.clone()),
                     &self.state,
                 );
             }
@@ -171,12 +171,11 @@ async fn wait_for_tick(deadline: Option<Instant>) {
 
 async fn check(
     config: Configuration,
-    reason: NetworkCheck,
     state: watch::Sender<ConnectionState>,
-) -> CheckResult {
-    let result = match config {
+) -> anyhow::Result<NetworkOutcome> {
+    match config {
         Ok(Some(config)) => {
-            connection::check(config.drcom_enhanced_security, reason, || {
+            connection::check(config.drcom_enhanced_security, || {
                 state.send_if_modified(|state| {
                     if state.status == ConnectionStatus::Offline {
                         state.status = ConnectionStatus::Connecting;
@@ -190,11 +189,7 @@ async fn check(
         }
         Ok(None) => Err(anyhow::anyhow!("请先完成首次设置")),
         Err(error) => Err(anyhow::Error::msg(error)),
-    };
-    result.map_err(|error| {
-        error!("{error}", details: error);
-        format!("{error:#}")
-    })
+    }
 }
 
 #[cfg(test)]

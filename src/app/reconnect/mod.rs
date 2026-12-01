@@ -5,10 +5,8 @@ use tokio::{
     task::{JoinError, JoinHandle},
 };
 
-use super::connection::NetworkOutcome;
-
-type CheckResult = Result<NetworkOutcome, String>;
-type ManualReply = oneshot::Sender<Result<&'static str, String>>;
+type CheckResult = Result<&'static str, String>;
+type ManualReply = oneshot::Sender<CheckResult>;
 const STOPPED: &str = "后台任务已结束";
 const MANUAL_QUEUE_CAPACITY: usize = 8;
 

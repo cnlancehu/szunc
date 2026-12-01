@@ -4,9 +4,9 @@ use tokio::{
 };
 
 use super::{checks::CHECK_TIMEOUT, *};
-use crate::app::{Reconnect, connection::NetworkOutcome};
+use crate::app::Reconnect;
 
-type PendingProbe = oneshot::Sender<CheckResult>;
+type PendingProbe = oneshot::Sender<anyhow::Result<NetworkOutcome>>;
 
 struct Harness {
     automatic: watch::Sender<bool>,
@@ -34,16 +34,12 @@ impl Harness {
         let (configurations, config) = watch::channel(Ok(Some(config)));
         let (stop, stopping) = oneshot::channel();
         let (started, probes) = mpsc::unbounded_channel();
-        let task = tokio::spawn(scheduler.run(
-            config,
-            mode,
-            stopping,
-            move |_, _, _| {
+        let task =
+            tokio::spawn(scheduler.run(config, mode, stopping, move |_, _| {
                 let (reply, result) = oneshot::channel();
                 assert!(started.send(reply).is_ok());
                 async move { result.await.unwrap() }
-            },
-        ));
+            }));
         Self {
             automatic,
             probes,
@@ -101,12 +97,16 @@ async fn periodic_delay_starts_after_completion_and_uses_saved_interval() {
     let _ = harness
         .configurations
         .send_replace(Ok(Some(config.clone())));
-    assert!(second.send(Ok(NetworkOutcome::Offline)).is_ok());
-    harness.idle().await;
+    assert!(second.send(Ok(NetworkOutcome::AlreadyOnline)).is_ok());
+    assert_eq!(harness.idle().await, ConnectionStatus::Online);
     let completed = Instant::now();
     let third = harness.next_probe().await;
     assert_eq!(completed.elapsed(), Duration::from_secs(10));
-    assert!(third.send(Ok(NetworkOutcome::Offline)).is_ok());
+    assert!(
+        third
+            .send(Ok(NetworkOutcome::Online("教工区认证成功")))
+            .is_ok()
+    );
     harness.idle().await;
 
     config.reconnect_interval_seconds = 0;
@@ -219,12 +219,21 @@ async fn system_events_follow_saved_settings_and_manual_requests_bypass_them() {
     harness.idle().await;
 
     config.trigger_network_events = true;
-    let _ = harness.configurations.send_replace(Ok(Some(config)));
+    let _ = harness
+        .configurations
+        .send_replace(Ok(Some(config.clone())));
     harness
         .network_changed
         .send_modify(|generation| *generation += 1);
     let network = harness.next_probe().await;
     assert!(network.send(Ok(NetworkOutcome::Online("online"))).is_ok());
+    assert_eq!(harness.idle().await, ConnectionStatus::Online);
+
+    config.trigger_power_events = true;
+    let _ = harness.configurations.send_replace(Ok(Some(config)));
+    harness.resumed.try_send(()).unwrap();
+    let resumed = harness.next_probe().await;
+    assert!(resumed.send(Ok(NetworkOutcome::AlreadyOnline)).is_ok());
     assert_eq!(harness.idle().await, ConnectionStatus::Online);
     harness.finish().await;
 }

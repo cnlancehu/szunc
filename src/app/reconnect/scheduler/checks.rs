@@ -2,10 +2,11 @@ use std::{future::Future, time::Duration};
 
 use tokio::{sync::watch, task::JoinSet, time::timeout};
 
-use super::{
-    CheckResult, ConnectionState, ConnectionStatus, ManualReply, NetworkCheck,
+use super::{ConnectionState, ConnectionStatus, ManualReply, TIMER_TRIGGER};
+use crate::{
+    app::{connection::NetworkOutcome, reconnect::CheckResult},
+    logging::{error, info},
 };
-use crate::{app::connection::NetworkOutcome, logging::error};
 
 pub(super) const CHECK_TIMEOUT: Duration = Duration::from_secs(25);
 
@@ -15,7 +16,6 @@ pub(super) const CHECK_TIMEOUT: Duration = Duration::from_secs(25);
 pub(super) struct ActiveCheck {
     task: JoinSet<CheckResult>,
     replies: Vec<ManualReply>,
-    manual: bool,
 }
 
 impl ActiveCheck {
@@ -24,31 +24,51 @@ impl ActiveCheck {
     }
 
     pub(super) fn add_manual(&mut self, reply: Option<ManualReply>) {
-        self.manual = true;
         self.replies.retain(|reply| !reply.is_closed());
         self.replies.extend(reply);
     }
 
-    pub(super) fn reason(&self) -> NetworkCheck {
-        if self.manual {
-            NetworkCheck::Manual
-        } else {
-            NetworkCheck::Automatic
-        }
-    }
-
     pub(super) fn start(
         &mut self,
-        probe: impl Future<Output = CheckResult> + Send + 'static,
+        trigger: &'static str,
+        probe: impl Future<Output = anyhow::Result<NetworkOutcome>> + Send + 'static,
         state: &watch::Sender<ConnectionState>,
     ) {
         state.send_modify(|state| state.checking = true);
         self.task.spawn(async move {
-            timeout(CHECK_TIMEOUT, probe).await.unwrap_or_else(|error| {
-                let message = "网络检查超时";
-                error!("{message}", details: error);
-                Err(message.into())
-            })
+            match timeout(CHECK_TIMEOUT, probe).await {
+                Ok(Ok(NetworkOutcome::AlreadyOnline)) => {
+                    let message = "当前在线";
+                    if trigger != TIMER_TRIGGER {
+                        info!("{message}", details: format_args!("{trigger}"));
+                    }
+                    Ok(message)
+                }
+                Ok(Ok(NetworkOutcome::Online(message))) => {
+                    info!("{message}", details: format_args!("{trigger}"));
+                    Ok(message)
+                }
+                Ok(Ok(NetworkOutcome::Offline)) => {
+                    let message = "似乎不在校园网范围内";
+                    error!("{message}", details: format_args!("{trigger}"));
+                    Err(message.into())
+                }
+                Ok(Err(error)) => {
+                    error!(
+                        "{error}",
+                        details: format_args!("{error:#?}\n{trigger}"),
+                    );
+                    Err(format!("{error:#}"))
+                }
+                Err(error) => {
+                    let message = "网络检查超时";
+                    error!(
+                        "{message}",
+                        details: format_args!("{error:#?}\n{trigger}"),
+                    );
+                    Err(message.into())
+                }
+            }
         });
     }
 
@@ -60,7 +80,7 @@ impl ActiveCheck {
             return;
         };
         let result = outcome.unwrap_or_else(|error| Err(error.to_string()));
-        let status = if matches!(result, Ok(NetworkOutcome::Online(_))) {
+        let status = if result.is_ok() {
             ConnectionStatus::Online
         } else {
             ConnectionStatus::Offline
@@ -69,18 +89,8 @@ impl ActiveCheck {
             checking: false,
             status,
         });
-        if std::mem::take(&mut self.manual) {
-            let result = result.and_then(|outcome| match outcome {
-                NetworkOutcome::Online(message) => Ok(message),
-                NetworkOutcome::Offline => {
-                    let message = "似乎不在校园网范围内";
-                    error!("{message}");
-                    Err(message.into())
-                }
-            });
-            for reply in self.replies.drain(..) {
-                let _ = reply.send(result.clone());
-            }
+        for reply in self.replies.drain(..) {
+            let _ = reply.send(result.clone());
         }
     }
 

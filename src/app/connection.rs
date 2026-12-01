@@ -2,36 +2,22 @@ use anyhow::{Context, Result};
 use tokio::sync::Semaphore;
 
 use crate::{
-    logging::info,
     networking::{Status, drcom, probe, srun},
     secret::{self, Credentials},
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum NetworkCheck {
-    Manual,
-    Automatic,
-}
-
-#[derive(Clone, Copy)]
 pub(super) enum NetworkOutcome {
+    AlreadyOnline,
     Online(&'static str),
     Offline,
 }
 
 pub(super) async fn check(
     enhanced_security: bool,
-    reason: NetworkCheck,
     authenticating: impl Fn(),
 ) -> Result<NetworkOutcome> {
     let message = match probe::execute(enhanced_security).await {
-        Status::Online => {
-            let message = "当前在线";
-            if reason == NetworkCheck::Manual {
-                info!("{message}", details: reason);
-            }
-            return Ok(NetworkOutcome::Online(message));
-        }
+        Status::Online => return Ok(NetworkOutcome::AlreadyOnline),
         Status::NeedDrComLogin(portal) => {
             authenticating();
             let credentials = login_credentials().await?;
@@ -55,7 +41,6 @@ pub(super) async fn check(
         }
         Status::Offline => return Ok(NetworkOutcome::Offline),
     };
-    info!("{message}", details: reason);
     Ok(NetworkOutcome::Online(message))
 }
 
