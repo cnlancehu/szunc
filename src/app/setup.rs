@@ -1,5 +1,7 @@
 use anyhow::{Context, Result, ensure};
 
+const ALLOWED_FILES: [&str; 2] = ["icon.svg", "log.bin"];
+
 use crate::{
     config::{self, Config},
     logging::error,
@@ -40,7 +42,13 @@ fn directory_has_other_files() -> bool {
     }
     !crate::working_dir().read_dir().is_ok_and(|mut entries| {
         entries.all(|entry| {
-            entry.is_ok_and(|entry| entry.path() == crate::exe_path())
+            entry.is_ok_and(|entry| {
+                entry.path() == crate::exe_path()
+                    || entry
+                        .file_name()
+                        .to_str()
+                        .is_some_and(|f| ALLOWED_FILES.contains(&f))
+            })
         })
     })
 }
