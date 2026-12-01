@@ -1,5 +1,9 @@
 import { CaptivePortalOption } from "@ui/blocks/Preferences.slint";
 import { StepPane } from "../StepPane.slint";
+import { Recommended } from "@ui/pages/initialize/recommendation.slint";
+import { LText } from "@ui/components.slint";
+import { AppState } from "@ui/state.slint";
+import { Palette, Size } from "@ui/style.slint";
 
 export component ConfigureCaptivePortal inherits StepPane {
     in-out property <bool> checked <=> popup.checked;
@@ -9,4 +13,14 @@ export component ConfigureCaptivePortal inherits StepPane {
     popup := CaptivePortalOption {
         enabled: root.interactive;
     }
+
+    LText {
+        text: AppState.system-preferences.captive-portal-readable
+            ? "开启后，Windows 的主动联网探测将被全局禁用，从而抑制浏览器弹窗。修改需要管理员权限，重启后生效。"
+            : "无法读取 Windows 联网探测策略";
+        color: Palette.gray3;
+        font-size: Size.text-hs;
+    }
+
+    Recommended { }
 }

@@ -1,6 +1,7 @@
 import { ReconnectOptions } from "@ui/blocks/Preferences.slint";
 import { Config } from "@ui/config.slint";
 import { StepPane } from "../StepPane.slint";
+import { Recommended } from "@ui/pages/initialize/recommendation.slint";
 
 export component ConfigureReconnect inherits StepPane {
     in-out property <Config> config;
@@ -13,4 +14,6 @@ export component ConfigureReconnect inherits StepPane {
         power-events <=> root.config.trigger-power-events;
         enabled: root.interactive;
     }
+
+    Recommended { }
 }

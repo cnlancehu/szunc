@@ -1,0 +1,19 @@
+import { LIcon, LText } from "@ui/components.slint";
+import { IconSet } from "@lucide";
+import { Palette } from "@ui/style.slint";
+
+export component Recommended inherits HorizontalLayout {
+    alignment: start;
+    cross-axis-alignment: center;
+    horizontal-stretch: 0;
+
+    LIcon {
+        icon: IconSet.Check;
+        stroke: Palette.success-text;
+    }
+
+    LText {
+        text: "推荐启用";
+        color: Palette.success-text;
+    }
+}

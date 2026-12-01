@@ -25,14 +25,6 @@ export component CaptivePortalOption inherits VerticalLayout {
         text: "禁用 Windows 网络认证弹窗";
         enabled: root.enabled && AppState.system-preferences.captive-portal-readable;
     }
-
-    LText {
-        text: AppState.system-preferences.captive-portal-readable
-            ? "开启后，Windows 的主动联网探测将被全局禁用，从而抑制浏览器弹窗。修改需要管理员权限，重启后生效。"
-            : "无法读取 Windows 联网探测策略";
-        color: Palette.gray3;
-        font-size: Size.text-hs;
-    }
 }
 
 export component ReconnectOptions inherits VerticalLayout {

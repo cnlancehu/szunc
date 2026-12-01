@@ -2,6 +2,7 @@ import { TrayOption } from "@ui/blocks/Preferences.slint";
 import { LText } from "@ui/components.slint";
 import { Palette, Size } from "@ui/style.slint";
 import { StepPane } from "../StepPane.slint";
+import { Recommended } from "@ui/pages/initialize/recommendation.slint";
 
 export component ConfigureExitBehavior inherits StepPane {
     in-out property <bool> close-to-tray <=> tray.checked;
@@ -17,4 +18,6 @@ export component ConfigureExitBehavior inherits StepPane {
         color: Palette.gray3;
         font-size: Size.text-hs;
     }
+
+    Recommended { }
 }
