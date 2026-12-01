@@ -218,7 +218,7 @@ fn run(
                 let result = result
                     .inspect(|()| info!("校园网账号已更新"))
                     .map_err(|error| {
-                        error!(details: error, "{error}");
+                        error!("{error}", details: error);
                         format!("{error:#}")
                     });
                 let _ = reply.send(result);

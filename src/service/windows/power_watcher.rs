@@ -78,8 +78,8 @@ impl Drop for PowerWatcher {
             // unsubscribe.
             std::mem::forget(self.registration.take());
             crate::logging::error!(
+                "无法取消睡眠唤醒监听",
                 details: error,
-                "无法取消睡眠唤醒监听"
             );
         }
     }

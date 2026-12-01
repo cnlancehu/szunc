@@ -53,8 +53,8 @@ async fn run(
         accept_clients(server, &handlers, &mut stopping).await
     {
         crate::logging::error!(
+            "进程间监听失败，将重新绑定",
             details: error,
-            "进程间监听失败，将重新绑定"
         );
         server = tokio::select! {
             biased;
@@ -104,8 +104,8 @@ async fn reopen(
             Ok(server) => return server,
             Err(error) if delay == RETRY_DELAY => {
                 crate::logging::error!(
+                    "进程间监听仍不可用",
                     details: error,
-                    "进程间监听仍不可用"
                 );
             }
             Err(_) => {}

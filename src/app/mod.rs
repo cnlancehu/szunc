@@ -48,7 +48,7 @@ impl Startup {
                     .map_err(anyhow::Error::msg)?,
             ),
             Err(error) => {
-                error!(details: error, "无法读取配置文件");
+                error!("无法读取配置文件", details: error);
                 Self::ConfigError(error)
             }
         })

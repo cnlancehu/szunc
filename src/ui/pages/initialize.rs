@@ -91,7 +91,7 @@ pub(super) fn bind(
 }
 
 fn show_error(app: &App, error: impl std::fmt::Display + std::fmt::Debug) {
-    error!(details: error, "无法保存设置向导中的配置");
+    error!("无法保存设置向导中的配置", details: error);
     app.global::<SetupState>().set_save_feedback(SaveFeedback {
         status: SaveStatus::Failed,
         message: format!("保存失败：{error}").into(),

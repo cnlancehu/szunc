@@ -67,7 +67,7 @@ impl CustomApplicationHandler for Tray {
                     self.available.store(true, Ordering::Release);
                 }
                 Err(error) => {
-                    error!(details: error, "无法创建系统托盘");
+                    error!("无法创建系统托盘", details: error);
                 }
             }
         }

@@ -109,7 +109,7 @@ pub(super) fn changes(
 }
 
 fn read_failed(app: &App, error: impl std::fmt::Debug) {
-    warn!(details: error, "无法读取系统设置");
+    warn!("无法读取系统设置", details: error);
     app.global::<AppState>()
         .set_system_preferences(SystemPreferences {
             initialized: true,

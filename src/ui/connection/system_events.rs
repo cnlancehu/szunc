@@ -29,6 +29,6 @@ impl SystemWatchers {
 
 fn registered<T>(result: Result<T, impl Debug>, name: &str) -> Option<T> {
     result
-        .inspect_err(|error| error!(details: error, "无法监听{name}"))
+        .inspect_err(|error| error!("无法监听{name}", details: error))
         .ok()
 }

@@ -24,7 +24,7 @@ pub(super) fn inspect() -> SetupInfo {
     let has_secret = match secret::read() {
         Ok(credentials) => credentials.is_some(),
         Err(error) => {
-            error!(details: error, "无法读取系统凭据");
+            error!("无法读取系统凭据", details: error);
             false
         }
     };

@@ -192,7 +192,7 @@ async fn check(
         Err(error) => Err(anyhow::Error::msg(error)),
     };
     result.map_err(|error| {
-        error!(details: error, "{error}");
+        error!("{error}", details: error);
         format!("{error:#}")
     })
 }

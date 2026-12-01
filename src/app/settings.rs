@@ -81,7 +81,7 @@ impl SaveReport {
         match result {
             Ok(()) => self.saved.push(name),
             Err(error) => {
-                error!(details: error, "{name}保存失败");
+                error!("{name}保存失败", details: error);
                 self.failures.push(format!("{name}：{error:#}"));
             }
         }

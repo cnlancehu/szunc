@@ -131,7 +131,7 @@ fn bind_install(
 }
 
 fn fail(state: &UpdateState<'_>, status: UpdateStatus, error: anyhow::Error) {
-    error!(details: error, "{error}");
+    error!("{error}", details: error);
     state.set_feedback(format!("{error:#}").into());
     state.set_status(status);
 }

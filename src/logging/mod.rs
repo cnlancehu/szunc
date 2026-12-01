@@ -13,7 +13,10 @@ pub(crate) use worker::LogWriter;
 pub(crate) const MAX_LOGS: usize = 100;
 
 macro_rules! log {
-    ($level:ident, details: $details:expr, $($message:tt)+) => {
+    ($level:ident, $($args:tt)+) => {
+        $crate::logging::log!(@message $level [] $($args)+)
+    };
+    (@message $level:ident [$($message:tt)+] , details: $details:expr $(,)?) => {
         $crate::logging::emit(
             $crate::logging::LogLevel::$level,
             format_args!($($message)+),
@@ -22,7 +25,7 @@ macro_rules! log {
             line!(),
         )
     };
-    ($level:ident, $($message:tt)+) => {
+    (@message $level:ident [$($message:tt)+]) => {
         $crate::logging::emit(
             $crate::logging::LogLevel::$level,
             format_args!($($message)+),
@@ -30,6 +33,9 @@ macro_rules! log {
             file!(),
             line!(),
         )
+    };
+    (@message $level:ident [$($message:tt)*] $next:tt $($rest:tt)*) => {
+        $crate::logging::log!(@message $level [$($message)* $next] $($rest)*)
     };
 }
 
@@ -48,7 +54,7 @@ macro_rules! error {
 macro_rules! log_error {
     ($message:literal, $result:expr) => {
         if let Err(error) = $result {
-            $crate::logging::error!(details: error, $message);
+            $crate::logging::error!($message, details: error);
         }
     };
 }
@@ -104,7 +110,7 @@ impl LogState {
         let path = crate::working_dir().join("log.bin");
         if let Err(error) = self.load_history(path).and_then(|()| self.flush())
         {
-            error!(details: error, "无法启用日志文件");
+            error!("无法启用日志文件", details: error);
         }
     }
 

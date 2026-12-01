@@ -46,7 +46,7 @@ impl ActiveCheck {
         self.task.spawn(async move {
             timeout(CHECK_TIMEOUT, probe).await.unwrap_or_else(|error| {
                 let message = "网络检查超时";
-                error!(details: error, "{message}");
+                error!("{message}", details: error);
                 Err(message.into())
             })
         });

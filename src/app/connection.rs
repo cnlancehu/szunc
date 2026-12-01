@@ -28,7 +28,7 @@ pub(super) async fn check(
         Status::Online => {
             let message = "当前在线";
             if reason == NetworkCheck::Manual {
-                info!(details: reason, "{message}");
+                info!("{message}", details: reason);
             }
             return Ok(NetworkOutcome::Online(message));
         }
@@ -55,7 +55,7 @@ pub(super) async fn check(
         }
         Status::Offline => return Ok(NetworkOutcome::Offline),
     };
-    info!(details: reason, "{message}");
+    info!("{message}", details: reason);
     Ok(NetworkOutcome::Online(message))
 }
 

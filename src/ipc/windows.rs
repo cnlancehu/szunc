@@ -106,7 +106,10 @@ fn grant_foreground(client: &NamedPipeClient) -> io::Result<()> {
         GetNamedPipeServerProcessId(HANDLE(client.as_raw_handle()), &mut pid)
             .map_err(native_error)?;
         if let Err(error) = AllowSetForegroundWindow(pid) {
-            crate::logging::warn!(details: error, "无法授权主进程激活前台窗口");
+            crate::logging::warn!(
+                "无法授权主进程激活前台窗口",
+                details: error,
+            );
         }
     }
     Ok(())

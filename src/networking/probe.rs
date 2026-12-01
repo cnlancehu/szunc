@@ -13,8 +13,8 @@ pub async fn execute(drcom_enhanced_security: bool) -> Status {
         Ok(response) => response,
         Err(error) => {
             error!(
+                "无法访问网络探测地址",
                 details: error.without_url(),
-                "无法访问网络探测地址"
             );
             return Status::Offline;
         }
@@ -32,8 +32,8 @@ pub async fn execute(drcom_enhanced_security: bool) -> Status {
         Ok(body) => body,
         Err(error) => {
             error!(
+                "无法读取网络探测响应",
                 details: error.without_url(),
-                "无法读取网络探测响应"
             );
             return Status::Offline;
         }
@@ -48,8 +48,11 @@ pub async fn execute(drcom_enhanced_security: bool) -> Status {
     }
 
     warn!(
-        details: format_args!("HTTP 状态码：{status_code}\n响应长度：{} 字节", body.len()),
-        "响应未匹配已知的校园网认证门户"
+        "响应未匹配已知的校园网认证门户",
+        details: format_args!(
+            "HTTP 状态码：{status_code}\n响应长度：{} 字节",
+            body.len()
+        ),
     );
 
     Status::Offline

@@ -49,8 +49,8 @@ pub(in crate::ui) fn register(
         .block_on(async { timeout(REGISTER_TIMEOUT, tray.spawn()).await })
     {
         Ok(Ok(handle)) => return Some(Registration(handle)),
-        Ok(Err(error)) => warn!(details: error, "无法注册系统托盘"),
-        Err(error) => warn!(details: error, "注册系统托盘超时"),
+        Ok(Err(error)) => warn!("无法注册系统托盘", details: error),
+        Err(error) => warn!("注册系统托盘超时", details: error),
     }
     available.store(false, Ordering::Release);
     None
