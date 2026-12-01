@@ -4,8 +4,11 @@ SZU Net Client，是使用 Rust 开发的深圳大学校园网客户端，免费
 
 ## 使用指南
 
-对于**使用指南及下载**，请查看 [文档](https://lance.hk/szunc/)
+对于**使用指南及下载**，请查看 [文档](https://lance.hk/szunc/)。
 
 ## 下载方式
 
 由于网络原因，程序使用 [git.lance.hk](https://git.lance.hk/Lance/szunc-releases/releases) 进行分发，你也可以从 [Github Releases](https://github.com/cnlancehu/szunc/releases) 下载。
+
+## 开发历史
+项目由 2026 年 9 月启动，对于代码的历史开发过程，可见 [开源前的项目仓库](https://git.lance.hk/Lance/szunc)。
