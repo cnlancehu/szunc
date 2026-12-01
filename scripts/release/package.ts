@@ -6,7 +6,7 @@ import { type Architecture, macOSDeploymentTarget } from "../toolchain/targets";
 import { artifacts, dist } from "./artifacts";
 
 async function packageMacOS(executable: string, staging: string, zip: string) {
-    const app = join(staging, "SZU Net Client.app");
+    const app = join(staging, "SZUNC.app");
     const source = join(root, "package", "macos", basename(app));
     await cp(source, app, {
         recursive: true,

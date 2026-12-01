@@ -34,7 +34,7 @@ printf '正在将 SZUNC %s 安装到 %s\n' "$VERSION" "$INSTALL_DIR"
 curl -fL --proto '=https' --proto-redir '=https' "$BASE/$ASSET" -o "$TMP/szunc.zip"
 mkdir "$TMP/extracted"
 ditto -x -k "$TMP/szunc.zip" "$TMP/extracted"
-BUNDLE="$TMP/extracted/SZU Net Client.app"
+BUNDLE="$TMP/extracted/${APP##*/}"
 [ -f "$BUNDLE/Contents/Info.plist" ] || { echo '应用压缩包不完整。' >&2; exit 1; }
 mv "$BUNDLE" "$APP"
 printf '已安装到 %s\n' "$APP"
