@@ -1,6 +1,7 @@
 import { Icon, IconSet } from "@lucide";
 import { LButton, LCheckBox, LIcon } from "@ui/components.slint";
 import {
+    AdvancedOptions,
     AutoStartOption,
     CaptivePortalOption,
     ReconnectOptions,
@@ -97,6 +98,17 @@ export component PreferencesForm inherits VerticalLayout {
 
         if Platform.os == windows: CaptivePortalOption {
             checked <=> root.disable-captive-portal;
+            enabled: root.enabled;
+        }
+    }
+
+    SettingsSection {
+        title: "高级设置";
+        icon: IconSet.SlidersHorizontal;
+
+        AdvancedOptions {
+            seamless-auth <=> root.config.drcom-seamless-auth;
+            reported-device-type <=> root.config.drcom-reported-device-type;
             enabled: root.enabled;
         }
     }

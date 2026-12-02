@@ -13,16 +13,25 @@ pub(super) enum NetworkOutcome {
 }
 
 pub(super) async fn check(
-    enhanced_security: bool,
+    drcom_seamless_auth: bool,
+    drcom_reported_device_type: bool,
+    drcom_enhanced_security: bool,
+
     authenticating: impl Fn(),
 ) -> Result<NetworkOutcome> {
-    let message = match probe::execute(enhanced_security).await {
+    let message = match probe::execute(drcom_enhanced_security).await {
         Status::Online => return Ok(NetworkOutcome::AlreadyOnline),
         Status::NeedDrComLogin(portal) => {
             authenticating();
             let credentials = login_credentials().await?;
-            drcom::login(&portal, &credentials.username, &credentials.password)
-                .await?;
+            drcom::login(
+                &portal,
+                &credentials.username,
+                &credentials.password,
+                drcom_seamless_auth,
+                drcom_reported_device_type,
+            )
+            .await?;
             "宿舍区认证成功"
         }
         Status::NeedSrunLogin(portal) => {

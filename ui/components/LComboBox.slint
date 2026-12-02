@@ -1,0 +1,202 @@
+import { IconSet } from "@lucide";
+import { Palette, Size, Transition } from "@ui/style.slint";
+import { LButtonBase } from "LButtonBase.slint";
+import { LIcon } from "LIcon.slint";
+import { LRectangle } from "LRectangle.slint";
+import { LText } from "LText.slint";
+
+export component LComboBox inherits FocusScope {
+    in property <[string]> model;
+    in property <int> current-index: -1;
+    in property <string> label;
+    out property <string> current-value: root.has-current ? root.model[root.current-index] : "";
+    callback selected(int);
+
+    private property <bool> expanded;
+    private property <int> highlighted-row;
+    private property <int> list-current-index: -1;
+    private property <bool> has-current: root.current-index >= 0 && root.current-index < root.model.length;
+    private property <int> option-count: root.model.length
+        - (root.list-current-index >= 0 && root.list-current-index < root.model.length ? 1 : 0);
+    private property <bool> selectable: root.enabled && root.model.length > (root.has-current ? 1 : 0);
+    private property <bool> trigger-focused: trigger.has-focus;
+
+    min-width: 132px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    forward-focus: trigger;
+    focus-on-click: false;
+    focus-on-tab-navigation: false;
+
+    pure function option-index(row: int) -> int {
+        return root.list-current-index >= 0 && row >= root.list-current-index ? row + 1 : row;
+    }
+
+    function open-list() {
+        if !root.selectable || root.expanded { return; }
+        trigger.focus();
+        root.list-current-index = root.has-current ? root.current-index : -1;
+        root.highlighted-row = 0;
+        root.expanded = true;
+    }
+
+    function select(row: int) {
+        if !root.expanded || !root.selectable || row < 0 || row >= root.option-count { return; }
+        root.expanded = false;
+        root.selected(root.option-index(row));
+    }
+
+    changed trigger-focused => {
+        if root.trigger-focused { trigger.ensure-visible(ScrollBehavior.instant); }
+        else { root.expanded = false; }
+    }
+    changed selectable => {
+        if !root.selectable { root.expanded = false; }
+    }
+    changed current-index => { root.expanded = false; }
+    changed option-count => {
+        root.highlighted-row = min(root.highlighted-row, max(0, root.option-count - 1));
+    }
+
+    capture-key-pressed(event) => {
+        if !root.selectable { return reject; }
+        if event.text == Key.UpArrow || event.text == Key.DownArrow {
+            if root.expanded {
+                let step = event.text == Key.UpArrow ? -1 : 1;
+                root.highlighted-row = clamp(root.highlighted-row + step, 0, root.option-count - 1);
+            } else {
+                root.open-list();
+            }
+            return accept;
+        }
+        if root.expanded && event.text == Key.Escape {
+            root.expanded = false;
+            return accept;
+        }
+        if root.expanded && (event.text == Key.Return || event.text == Key.Space) {
+            if !event.repeat { root.select(root.highlighted-row); }
+            return accept;
+        }
+        return reject;
+    }
+
+    VerticalLayout {
+        frame := LRectangle {
+            height: Size.input-height + options.height;
+            background: Palette.panel-inset;
+            border-color: Palette.panel-border;
+            border-width: 1px;
+            border-radius: Size.radius-md;
+            clip: true;
+            opacity: root.selectable ? 1 : 0.5;
+
+            changed height => {
+                if root.expanded { self.ensure-visible(ScrollBehavior.instant); }
+            }
+
+            VerticalLayout {
+                trigger := LButtonBase {
+                    height: Size.input-height;
+                    horizontal-stretch: 1;
+                    enabled: root.selectable;
+                    radius: Size.radius-md;
+                    border-width: 0px;
+                    background-color: transparent;
+                    background-color-hovered: Palette.gray6;
+                    focus-color: Palette.focus;
+                    opacity: 1;
+
+                    accessible-role: combobox;
+                    accessible-label: root.label;
+                    accessible-value: root.current-value;
+                    accessible-expandable: root.selectable;
+                    accessible-expanded: root.expanded;
+                    accessible-action-expand => { root.open-list(); }
+                    clicked => {
+                        if root.expanded { root.expanded = false; }
+                        else { root.open-list(); }
+                    }
+
+                    HorizontalLayout {
+                        padding-left: Size.spacing-base;
+                        padding-right: Size.spacing-base;
+                        spacing: Size.spacing-sm;
+                        cross-axis-alignment: center;
+
+                        LText {
+                            text: root.current-value;
+                            wrap: no-wrap;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                            accessible-role: none;
+                        }
+
+                        LIcon {
+                            size: Size.icon-hs;
+                            icon: IconSet.ChevronDown;
+                            stroke: Palette.gray3;
+                            transform-rotation: root.expanded ? 180deg : 0deg;
+                            animate transform-rotation {
+                                duration: Transition.duration-short;
+                                easing: Transition.timing-function;
+                            }
+                        }
+                    }
+                }
+
+                options := Rectangle {
+                    private property <length> content-height: root.option-count * Size.input-height + Size.spacing-xs;
+                    height: root.expanded ? self.content-height : 0px;
+                    clip: true;
+                    accessible-role: list;
+                    accessible-enabled: root.expanded;
+                    animate height {
+                        duration: Transition.duration-short;
+                        easing: Transition.timing-function;
+                    }
+
+                    VerticalLayout {
+                        width: parent.width;
+                        height: options.content-height;
+                        padding-left: Size.spacing-xs;
+                        padding-right: Size.spacing-xs;
+                        padding-bottom: Size.spacing-xs;
+
+                        for row in (root.expanded || options.height > 0px ? root.option-count : 0): LRectangle {
+                            private property <string> value: root.model[root.option-index(row)];
+                            private property <bool> highlighted: row == root.highlighted-row;
+
+                            height: Size.input-height;
+                            border-radius: Size.radius-sm;
+                            background: option.has-hover || self.highlighted ? Palette.gray6 : transparent;
+
+                            accessible-role: list-item;
+                            accessible-enabled: root.expanded && root.selectable;
+                            accessible-label: self.value;
+                            accessible-action-default => { root.select(row); }
+
+                            changed highlighted => {
+                                if root.expanded && self.highlighted { self.ensure-visible(ScrollBehavior.instant); }
+                            }
+
+                            LText {
+                                x: Size.spacing-base - Size.spacing-xs;
+                                width: parent.width - 2 * self.x;
+                                height: parent.height;
+                                text: parent.value;
+                                wrap: no-wrap;
+                                overflow: elide;
+                                accessible-role: none;
+                            }
+
+                            option := TouchArea {
+                                enabled: root.expanded && root.selectable;
+                                clicked => { root.select(row); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

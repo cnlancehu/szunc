@@ -175,16 +175,21 @@ async fn check(
 ) -> anyhow::Result<NetworkOutcome> {
     match config {
         Ok(Some(config)) => {
-            connection::check(config.drcom_enhanced_security, || {
-                state.send_if_modified(|state| {
-                    if state.status == ConnectionStatus::Offline {
-                        state.status = ConnectionStatus::Connecting;
-                        true
-                    } else {
-                        false
-                    }
-                });
-            })
+            connection::check(
+                config.drcom_seamless_auth,
+                config.drcom_reported_device_type,
+                config.drcom_enhanced_security,
+                || {
+                    state.send_if_modified(|state| {
+                        if state.status == ConnectionStatus::Offline {
+                            state.status = ConnectionStatus::Connecting;
+                            true
+                        } else {
+                            false
+                        }
+                    });
+                },
+            )
             .await
         }
         Ok(None) => Err(anyhow::anyhow!("请先完成首次设置")),

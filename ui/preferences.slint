@@ -6,6 +6,12 @@ export struct Config {
     reconnect-interval-seconds: int = 60,
     trigger-network-events: bool = true,
     trigger-power-events: bool = true,
+
+    // Advanced settings below
+
+    drcom-seamless-auth: bool = false,
+    // true for mobile and false for non-mobile
+    drcom-reported-device-type: bool = false,
 }
 
 export enum AutoStartState {

@@ -122,6 +122,9 @@ pub async fn login(
     redirect: &PortalRedirect,
     username: &str,
     password: &str,
+
+    drcom_seamless_auth: bool,
+    drcom_reported_device_type: bool,
 ) -> Result<()> {
     let mut url = Url::parse(LOGIN_URL).expect("static URL must be valid");
 
@@ -133,8 +136,20 @@ pub async fn login(
         .append_pair("wlanacname", &redirect.wlan_ac_name)
         .append_pair("wlanacip", &redirect.wlan_ac_ip);
 
-    // PC, unobtrusive authentication disabled
-    let account = format!(",0,{username}");
+    // Prefix	Device type	Authentication mode
+    // ,0,	Non-mobile	Standard authentication
+    // ,1,	Mobile	Standard authentication
+    // ,b,	Non-mobile	Seamless authentication
+    // ,a,	Mobile	Seamless authentication
+    // drcom_reported_device_type is true for mobile and false for non-mobile.
+    let prefix = match (drcom_reported_device_type, drcom_seamless_auth) {
+        (true, true) => ",a,",
+        (true, false) => ",1,",
+        (false, true) => ",b,",
+        (false, false) => ",0,",
+    };
+
+    let account = format!("{prefix}{username}");
 
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)

@@ -44,8 +44,8 @@ export component LButtonBase inherits LRectangle {
     }
 
     keys := FocusScope {
-        width: 0px;
-        height: 0px;
+        width: parent.width;
+        height: parent.height;
         enabled: root.enabled;
         focus-on-click: false;
         focus-on-tab-navigation: root.tab-stop;

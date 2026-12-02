@@ -1,4 +1,9 @@
-import { LCheckBox, LNumberInput, LText } from "@ui/components.slint";
+import {
+    LCheckBox,
+    LComboBox,
+    LNumberInput,
+    LText,
+} from "@ui/components.slint";
 import { AutoStartState } from "@ui/preferences.slint";
 import { AppState } from "@ui/state.slint";
 import { Palette, Size } from "@ui/style.slint";
@@ -87,5 +92,40 @@ export component RefreshSystemPreferences {
         interval: 3s;
         running: root.active && (Platform.os == windows || AppState.auto-start-available);
         triggered => { AppState.refresh-system-preferences(); }
+    }
+}
+
+export component AdvancedOptions inherits VerticalLayout {
+    in property <bool> enabled: true;
+    in-out property <bool> seamless-auth;
+    in-out property <bool> reported-device-type;
+    spacing: Size.spacing-xs;
+
+    LCheckBox {
+        text: "宿舍区无感认证";
+        checked <=> root.seamless-auth;
+        enabled: root.enabled;
+    }
+
+    HorizontalLayout {
+        alignment: start;
+        cross-axis-alignment: start;
+        spacing: Size.spacing-base;
+
+        LText {
+            text: device-type.label;
+            height: Size.input-height;
+            wrap: no-wrap;
+            overflow: elide;
+            accessible-role: none;
+        }
+
+        device-type := LComboBox {
+            label: "宿舍区上报设备类型";
+            model: ["非手机", "手机"];
+            current-index: root.reported-device-type ? 1 : 0;
+            enabled: root.enabled;
+            selected(index) => { root.reported-device-type = index == 1; }
+        }
     }
 }
