@@ -22,6 +22,7 @@ pub(crate) enum ConnectionStatus {
     Connecting,
     Online,
     Offline,
+    Unknown,
 }
 
 struct ManualRequest {

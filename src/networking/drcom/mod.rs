@@ -125,6 +125,7 @@ pub async fn login(
 
     drcom_seamless_auth: bool,
     drcom_reported_device_type: bool,
+    submitting: impl FnOnce(),
 ) -> Result<()> {
     let mut url = Url::parse(LOGIN_URL).expect("static URL must be valid");
 
@@ -156,7 +157,7 @@ pub async fn login(
         .context("系统时间早于 Unix 纪元")?
         .as_secs();
 
-    let response = client()
+    let request = client()
         .post(url)
         .version(Version::HTTP_10)
         .header("User-Agent", "Dr.COM HTTP CLIENT")
@@ -168,7 +169,9 @@ pub async fn login(
             ("upass", password),
             ("0MKKey", "0123456789"),
             ("ver", "1.3.5.201712141.P.W.A"),
-        ])
+        ]);
+    submitting();
+    let response = request
         .send()
         .await
         .map_err(reqwest::Error::without_url)

@@ -2,6 +2,10 @@ mod checks;
 
 use std::{
     future::{Future, pending, ready},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -21,6 +25,7 @@ use crate::{
         storage::Configuration,
     },
     config::Config,
+    networking::probe,
 };
 
 const TIMER_TRIGGER: &str = "Triggered by Timer";
@@ -33,18 +38,30 @@ impl Scheduler {
         automatic: watch::Receiver<bool>,
     ) -> ReconnectTask {
         let (stop, stopping) = oneshot::channel();
-        let task = runtime.spawn(self.run(config, automatic, stopping, check));
+        let task = runtime.spawn(self.run(
+            config,
+            automatic,
+            stopping,
+            check,
+            probe::confirm_online,
+        ));
         ReconnectTask { stop, task }
     }
 
-    async fn run<F>(
+    async fn run<F, V>(
         mut self,
         mut configurations: watch::Receiver<Configuration>,
         mut automatic_mode: watch::Receiver<bool>,
         mut stopping: oneshot::Receiver<()>,
-        probe: impl Fn(Configuration, watch::Sender<ConnectionState>) -> F,
+        probe: impl Fn(
+            Configuration,
+            watch::Sender<ConnectionState>,
+            Arc<AtomicBool>,
+        ) -> F,
+        confirm_online: impl Fn() -> V,
     ) where
         F: Future<Output = anyhow::Result<NetworkOutcome>> + Send + 'static,
+        V: Future<Output = bool> + Send + 'static,
     {
         let mut automatic = *automatic_mode.borrow_and_update();
         let mut config = configurations.borrow_and_update().clone();
@@ -117,9 +134,20 @@ impl Scheduler {
             startup_pending = false;
             deadline = None;
             if check.is_idle() {
+                let network = self.network_changed.clone();
+                let confirmation = confirm_online();
                 check.start(
                     trigger,
-                    probe(config.clone(), self.state.clone()),
+                    |submitted| {
+                        probe(config.clone(), self.state.clone(), submitted)
+                    },
+                    async move {
+                        let same_network =
+                            network.as_ref().is_none_or(|events| {
+                                *events.borrow() == network_generation
+                            });
+                        same_network && confirmation.await
+                    },
                     &self.state,
                 );
             }
@@ -172,6 +200,7 @@ async fn wait_for_tick(deadline: Option<Instant>) {
 async fn check(
     config: Configuration,
     state: watch::Sender<ConnectionState>,
+    submitted: Arc<AtomicBool>,
 ) -> anyhow::Result<NetworkOutcome> {
     match config {
         Ok(Some(config)) => {
@@ -181,7 +210,11 @@ async fn check(
                 config.drcom_enhanced_security,
                 || {
                     state.send_if_modified(|state| {
-                        if state.status == ConnectionStatus::Offline {
+                        if matches!(
+                            state.status,
+                            ConnectionStatus::Offline
+                                | ConnectionStatus::Unknown
+                        ) {
                             state.status = ConnectionStatus::Connecting;
                             true
                         } else {
@@ -189,6 +222,7 @@ async fn check(
                         }
                     });
                 },
+                || submitted.store(true, Ordering::Relaxed),
             )
             .await
         }

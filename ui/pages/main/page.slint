@@ -22,7 +22,8 @@ export component MainPage inherits VerticalLayout {
 
         LText {
             text: root.status == ConnectionStatus.Online ? "在线"
-                : root.status == ConnectionStatus.Offline ? "离线" : "连接中";
+                : root.status == ConnectionStatus.Offline ? "离线"
+                : root.status == ConnectionStatus.Unknown ? "无法确认认证结果" : "连接中";
             font-size: Size.text-xl;
             font-weight: FontWeight.semibold;
             accessible-label: self.text + (AppState.network-check-in-progress && root.status != ConnectionStatus.Connecting ? "，正在检测" : "");

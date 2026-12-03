@@ -141,6 +141,7 @@ pub async fn login(
     redirect: &PortalRedirect,
     username: &str,
     password: &str,
+    submitting: impl FnOnce(),
 ) -> Result<LoginOutcome> {
     let ac_id = portal::resolve_ac_id(redirect)
         .await
@@ -155,7 +156,8 @@ pub async fn login(
         &challenge.challenge,
         &ac_id,
     )?;
+    submitting();
     portal::submit_login(&ac_id, username, &challenge.client_ip, &params)
         .await
-        .context("教工区认证失败")
+        .context("教工区登录请求出错")
 }

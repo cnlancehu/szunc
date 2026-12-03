@@ -8,6 +8,21 @@ use crate::{
 
 pub const STATUS_CHECK_ENDPOINT: &str = "http://116.62.86.125/";
 
+pub(crate) async fn confirm_online() -> bool {
+    let Ok(response) = client().get(STATUS_CHECK_ENDPOINT).send().await else {
+        return false;
+    };
+    response.status() == StatusCode::OK
+        && response
+            .text()
+            .await
+            .is_ok_and(|body| has_online_marker(&body))
+}
+
+fn has_online_marker(body: &str) -> bool {
+    body.trim() == "drcomok!"
+}
+
 pub async fn execute(drcom_enhanced_security: bool) -> Status {
     let response = match client().get(STATUS_CHECK_ENDPOINT).send().await {
         Ok(response) => response,
@@ -39,7 +54,7 @@ pub async fn execute(drcom_enhanced_security: bool) -> Status {
         }
     };
 
-    if status_code == StatusCode::OK && body.trim() == "drcomok!" {
+    if status_code == StatusCode::OK && has_online_marker(&body) {
         return Status::Online;
     }
 

@@ -18,6 +18,7 @@ pub(super) async fn check(
     drcom_enhanced_security: bool,
 
     authenticating: impl Fn(),
+    submitting: impl FnOnce(),
 ) -> Result<NetworkOutcome> {
     let message = match probe::execute(drcom_enhanced_security).await {
         Status::Online => return Ok(NetworkOutcome::AlreadyOnline),
@@ -30,6 +31,7 @@ pub(super) async fn check(
                 &credentials.password,
                 drcom_seamless_auth,
                 drcom_reported_device_type,
+                submitting,
             )
             .await?;
             "宿舍区认证成功"
@@ -41,6 +43,7 @@ pub(super) async fn check(
                 &portal,
                 &credentials.username,
                 &credentials.password,
+                submitting,
             )
             .await?
             {

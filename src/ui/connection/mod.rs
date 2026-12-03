@@ -29,6 +29,7 @@ pub(super) fn bind(
                 }
                 app::ConnectionStatus::Online => ConnectionStatus::Online,
                 app::ConnectionStatus::Offline => ConnectionStatus::Offline,
+                app::ConnectionStatus::Unknown => ConnectionStatus::Unknown,
             };
             let came_online = status == ConnectionStatus::Online
                 && state.get_connection_status() != ConnectionStatus::Online;

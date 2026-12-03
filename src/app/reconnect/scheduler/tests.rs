@@ -3,14 +3,18 @@ use tokio::{
     time::{advance, timeout},
 };
 
-use super::{checks::CHECK_TIMEOUT, *};
+use super::{
+    checks::{CHECK_TIMEOUT, CONFIRMATION_TIMEOUT},
+    *,
+};
 use crate::app::Reconnect;
 
 type PendingProbe = oneshot::Sender<anyhow::Result<NetworkOutcome>>;
 
 struct Harness {
     automatic: watch::Sender<bool>,
-    probes: mpsc::UnboundedReceiver<PendingProbe>,
+    probes: mpsc::UnboundedReceiver<(PendingProbe, Arc<AtomicBool>)>,
+    confirmations: mpsc::UnboundedReceiver<oneshot::Sender<bool>>,
     configurations: watch::Sender<Configuration>,
     network_changed: watch::Sender<u64>,
     resumed: mpsc::Sender<()>,
@@ -34,15 +38,29 @@ impl Harness {
         let (configurations, config) = watch::channel(Ok(Some(config)));
         let (stop, stopping) = oneshot::channel();
         let (started, probes) = mpsc::unbounded_channel();
-        let task =
-            tokio::spawn(scheduler.run(config, mode, stopping, move |_, _| {
+        let (confirm, confirmations) = mpsc::unbounded_channel();
+        let task = tokio::spawn(scheduler.run(
+            config,
+            mode,
+            stopping,
+            move |_, _, submitted| {
                 let (reply, result) = oneshot::channel();
-                assert!(started.send(reply).is_ok());
+                assert!(started.send((reply, submitted)).is_ok());
                 async move { result.await.unwrap() }
-            }));
+            },
+            move || {
+                let confirm = confirm.clone();
+                async move {
+                    let (reply, result) = oneshot::channel();
+                    assert!(confirm.send(reply).is_ok());
+                    result.await.unwrap()
+                }
+            },
+        ));
         Self {
             automatic,
             probes,
+            confirmations,
             configurations,
             network_changed,
             resumed,
@@ -53,10 +71,26 @@ impl Harness {
     }
 
     async fn next_probe(&mut self) -> PendingProbe {
+        self.next_attempt().await.0
+    }
+
+    async fn next_attempt(&mut self) -> (PendingProbe, Arc<AtomicBool>) {
         timeout(CHECK_TIMEOUT, self.probes.recv())
             .await
             .unwrap()
             .unwrap()
+    }
+
+    async fn next_confirmation(&mut self) -> oneshot::Sender<bool> {
+        timeout(CONFIRMATION_TIMEOUT, self.confirmations.recv())
+            .await
+            .unwrap()
+            .unwrap()
+    }
+
+    fn execute(&self) -> JoinHandle<Result<String, String>> {
+        let reconnect = self.reconnect.clone();
+        tokio::spawn(async move { reconnect.execute().await })
     }
 
     async fn idle(&self) -> ConnectionStatus {
@@ -183,10 +217,139 @@ async fn timed_out_check_releases_its_slot_and_rearms_the_timer() {
     advance(CHECK_TIMEOUT).await;
     assert_eq!(harness.idle().await, ConnectionStatus::Offline);
     assert!(blocked.is_closed());
+    assert!(harness.confirmations.try_recv().is_err());
 
     let completed = Instant::now();
     let _periodic = harness.next_probe().await;
     assert_eq!(completed.elapsed(), Duration::from_secs(5));
+    harness.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_submitted_check_can_confirm_online_after_its_deadline() {
+    let mut harness = Harness::with_mode(Config::default(), false);
+    let manual = harness.execute();
+    let (attempt, submitted) = harness.next_attempt().await;
+    submitted.store(true, Ordering::Relaxed);
+
+    advance(CHECK_TIMEOUT).await;
+    let confirm = harness.next_confirmation().await;
+    assert!(attempt.is_closed());
+    assert!(harness.reconnect.subscribe().borrow().checking);
+    assert!(!manual.is_finished());
+    assert!(harness.probes.try_recv().is_err());
+
+    confirm.send(true).unwrap();
+    assert_eq!(manual.await.unwrap().unwrap(), "复查确认当前在线");
+    assert_eq!(harness.idle().await, ConnectionStatus::Online);
+    harness.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn confirmation_timeout_reports_an_unknown_result() {
+    let mut harness = Harness::with_mode(Config::default(), false);
+    let manual = harness.execute();
+    let (_attempt, submitted) = harness.next_attempt().await;
+    submitted.store(true, Ordering::Relaxed);
+
+    advance(CHECK_TIMEOUT).await;
+    let confirm = harness.next_confirmation().await;
+    advance(CONFIRMATION_TIMEOUT).await;
+
+    let message = manual.await.unwrap().unwrap_err();
+    assert!(message.starts_with("无法确认认证结果"));
+    assert_eq!(harness.idle().await, ConnectionStatus::Unknown);
+    assert!(confirm.is_closed());
+    assert!(harness.confirmations.try_recv().is_err());
+    harness.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_path_change_cancels_confirmation_and_transfers_the_manual_caller() {
+    let mut harness = Harness::with_mode(Config::default(), false);
+    let manual = harness.execute();
+    let (_attempt, submitted) = harness.next_attempt().await;
+    submitted.store(true, Ordering::Relaxed);
+
+    advance(CHECK_TIMEOUT).await;
+    let confirm = harness.next_confirmation().await;
+    harness.network_changed.send_replace(1);
+    let replacement = harness.next_probe().await;
+    assert!(confirm.is_closed());
+    assert!(!manual.is_finished());
+
+    assert!(replacement.send(Ok(NetworkOutcome::AlreadyOnline)).is_ok());
+    assert_eq!(manual.await.unwrap().unwrap(), "当前在线");
+    assert_eq!(harness.idle().await, ConnectionStatus::Online);
+    harness.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_gateway_rejection_does_not_trigger_confirmation() {
+    let mut harness = Harness::with_mode(Config::default(), false);
+    let manual = harness.execute();
+    let (attempt, submitted) = harness.next_attempt().await;
+    submitted.store(true, Ordering::Relaxed);
+    assert!(attempt.send(Err(anyhow::anyhow!("网关拒绝登录"))).is_ok());
+
+    assert_eq!(manual.await.unwrap().unwrap_err(), "网关拒绝登录");
+    assert_eq!(harness.idle().await, ConnectionStatus::Offline);
+    assert!(harness.confirmations.try_recv().is_err());
+    harness.finish().await;
+}
+
+#[tokio::test]
+async fn losing_the_login_response_triggers_confirmation_before_the_deadline() {
+    use std::net::Ipv4Addr;
+
+    use tokio::{
+        io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+        net::TcpListener,
+    };
+
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let url = format!("http://{}/login", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let (socket, _) = listener.accept().await.unwrap();
+        let mut reader = BufReader::new(socket);
+        let mut line = String::new();
+        loop {
+            line.clear();
+            if reader.read_line(&mut line).await.unwrap() == 0 || line == "\r\n"
+            {
+                break;
+            }
+        }
+        reader
+            .get_mut()
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\na")
+            .await
+            .unwrap();
+    });
+    let error = reqwest::Client::builder()
+        .no_proxy()
+        .build()
+        .unwrap()
+        .post(url)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap_err();
+    server.await.unwrap();
+
+    let mut harness = Harness::with_mode(Config::default(), false);
+    let manual = harness.execute();
+    let (attempt, submitted) = harness.next_attempt().await;
+    submitted.store(true, Ordering::Relaxed);
+    assert!(
+        attempt
+            .send(Err(anyhow::Error::new(error).context("读取登录响应失败")))
+            .is_ok()
+    );
+    harness.next_confirmation().await.send(true).unwrap();
+    assert_eq!(manual.await.unwrap().unwrap(), "复查确认当前在线");
     harness.finish().await;
 }
 
