@@ -53,9 +53,44 @@ impl PreparedUpdate {
 }
 
 #[cfg(windows)]
+fn backup_path(executable: &Path) -> PathBuf {
+    executable.with_added_extension("szunc-backup")
+}
+
+#[cfg(windows)]
+pub(crate) fn cleanup_backup(executable: &Path) -> std::io::Result<()> {
+    use std::{
+        io::ErrorKind,
+        thread::sleep,
+        time::{Duration, Instant},
+    };
+
+    use windows::Win32::Foundation::ERROR_SHARING_VIOLATION;
+
+    let backup = backup_path(executable);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        match fs::remove_file(&backup) {
+            Ok(()) => return Ok(()),
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+            // The previous process may still have the backup image mapped.
+            Err(error)
+                if Instant::now() < deadline
+                    && (error.kind() == ErrorKind::PermissionDenied
+                        || error.raw_os_error()
+                            == Some(ERROR_SHARING_VIOLATION.0 as i32)) =>
+            {
+                sleep(Duration::from_millis(100));
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+#[cfg(windows)]
 fn replace(staged: &Path, executable: &Path) -> Result<()> {
     // Windows keeps the old image open until exit. Reuse one backup path.
-    let backup = executable.with_added_extension("szunc-backup");
+    let backup = backup_path(executable);
     fs::rename(executable, &backup).context("无法备份当前版本")?;
     if let Err(error) = fs::rename(staged, executable) {
         return Err(restore(executable, error).context("无法安装更新"));
@@ -66,7 +101,7 @@ fn replace(staged: &Path, executable: &Path) -> Result<()> {
 #[cfg(windows)]
 fn restore(executable: &Path, error: std::io::Error) -> anyhow::Error {
     let error = anyhow::Error::new(error);
-    let backup = executable.with_added_extension("szunc-backup");
+    let backup = backup_path(executable);
     match fs::rename(&backup, executable) {
         Ok(()) => error.context("已恢复原版本"),
         Err(failure) => error.context(format!(
@@ -207,10 +242,41 @@ mod tests {
         assert_eq!(fs::read(&executable).unwrap(), b"update");
 
         #[cfg(windows)]
-        assert_eq!(
-            fs::read(executable.with_added_extension("szunc-backup")).unwrap(),
-            b"original"
-        );
+        {
+            assert_eq!(
+                fs::read(backup_path(&executable)).unwrap(),
+                b"original"
+            );
+            cleanup_backup(&executable).unwrap();
+            cleanup_backup(&executable).unwrap();
+            assert!(!backup_path(&executable).exists());
+            assert_eq!(fs::read(&executable).unwrap(), b"update");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn backup_cleanup_retries_while_the_file_is_open() {
+        use std::{os::windows::fs::OpenOptionsExt, thread, time::Duration};
+
+        let directory = tempfile::tempdir().unwrap();
+        let executable = directory.path().join("szunc.exe");
+        let backup = backup_path(&executable);
+        fs::write(&backup, b"original").unwrap();
+        let open = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&backup)
+            .unwrap();
+        assert!(fs::remove_file(&backup).is_err());
+        let release = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(150));
+            drop(open);
+        });
+
+        cleanup_backup(&executable).unwrap();
+        release.join().unwrap();
+        assert!(!backup.exists());
     }
 
     #[cfg(windows)]

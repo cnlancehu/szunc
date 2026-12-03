@@ -5,6 +5,8 @@ mod verify;
 
 use anyhow::{Context, Result};
 pub(crate) use api::{AvailableUpdate, CheckResult, check};
+#[cfg(windows)]
+pub(crate) use install::cleanup_backup;
 pub(crate) use install::{PreparedUpdate, can_install, restart};
 
 const UPDATE_PATH_PREFIX: &str = ".szunc-update-";

@@ -135,7 +135,14 @@ pub(crate) fn run(mode: LaunchMode) -> Result<ExitReason> {
     let _primary =
         storage_result.context("could not finish storage operations")?;
     match update? {
-        Some(update) => Ok(ExitReason::Update(update.install()?)),
+        Some(update) => {
+            let path = update.install()?;
+            // On Windows a second instance must wait for launch or rollback.
+            #[cfg(not(windows))]
+            drop(_primary);
+            crate::update::restart(&path)?;
+            Ok(ExitReason::Quit)
+        }
         None => Ok(exit_reason),
     }
 }

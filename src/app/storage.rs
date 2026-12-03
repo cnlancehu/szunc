@@ -55,6 +55,12 @@ impl StorageThread {
         let (done, finished) = thread_channel::channel();
         thread::Builder::new().name("szunc-storage".into()).spawn(
             move || {
+                #[cfg(windows)]
+                if let Err(error) =
+                    crate::update::cleanup_backup(crate::exe_path())
+                {
+                    crate::logging::warn!("无法清理更新备份", details: error);
+                }
                 let primary = run(commands, &writer, published);
                 let flushed = writer.finish();
                 let _ = done

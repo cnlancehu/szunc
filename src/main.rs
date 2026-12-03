@@ -68,7 +68,6 @@ pub fn working_dir() -> &'static Path {
 pub(crate) enum ExitReason {
     Quit,
     Failure,
-    Update(PathBuf),
 }
 
 fn main() -> ExitCode {
@@ -83,14 +82,9 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    match app::run(mode).and_then(|reason| match reason {
-        ExitReason::Quit => Ok(ExitCode::SUCCESS),
-        ExitReason::Failure => Ok(ExitCode::FAILURE),
-        ExitReason::Update(path) => {
-            update::restart(&path).map(|()| ExitCode::SUCCESS)
-        }
-    }) {
-        Ok(code) => code,
+    match app::run(mode) {
+        Ok(ExitReason::Quit) => ExitCode::SUCCESS,
+        Ok(ExitReason::Failure) => ExitCode::FAILURE,
         Err(error) => {
             lprintln!("SZUNC: {error:#}");
             ExitCode::FAILURE
