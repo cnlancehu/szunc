@@ -81,8 +81,8 @@ fn center(window: &Window) {
     let monitor_size = monitor.size().to_logical::<i32>(scale);
     let window_size = window.outer_size().to_logical::<i32>(scale);
     window.set_outer_position(LogicalPosition::new(
-        position.x + (monitor_size.width - window_size.width) / 2,
-        position.y + (monitor_size.height - window_size.height) / 2,
+        position.x + ((monitor_size.width - window_size.width) / 2).max(0),
+        position.y + ((monitor_size.height - window_size.height) / 2).max(0),
     ));
 }
 
