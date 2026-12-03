@@ -65,8 +65,9 @@ pub(crate) async fn prepare(
 
     on_progress(Progress::Verifying);
     tokio::task::spawn_blocking(move || {
-        verify::verify(&assets.content, &assets.signature)?;
-        install::prepare(&assets.content, crate::exe_path())
+        let content = assets.content();
+        verify::verify(content, &assets.signature)?;
+        install::prepare(content, crate::exe_path())
     })
     .await
     .context("准备更新的任务意外停止")?
