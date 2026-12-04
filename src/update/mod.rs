@@ -45,6 +45,7 @@ pub const DOWNLOAD_ARTIFACT: &str = cfg_select! {
     }
 };
 
+#[derive(Clone, Copy)]
 pub(crate) enum Progress {
     Downloading {
         received: u64,

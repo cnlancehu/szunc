@@ -1,10 +1,11 @@
-use super::ConfigDraft;
+use super::{ConfigDraft, SystemPreferencesDraft};
 use crate::preferences::{
     Config,
     config::{
         CloseBehavior, DrComAuthentication, DrComConfig, DrComDeviceType,
         ReconnectConfig,
     },
+    system::SystemChanges,
 };
 
 impl From<Config> for ConfigDraft {
@@ -52,6 +53,19 @@ impl TryFrom<ConfigDraft> for Config {
                 power_events: draft.trigger_power_events,
             },
         })
+    }
+}
+
+impl From<SystemPreferencesDraft> for SystemChanges {
+    fn from(draft: SystemPreferencesDraft) -> Self {
+        Self {
+            auto_start: draft
+                .auto_start_edited
+                .then_some(draft.auto_start_enabled),
+            captive_portal_disabled: draft
+                .captive_portal_edited
+                .then_some(draft.captive_portal_disabled),
+        }
     }
 }
 

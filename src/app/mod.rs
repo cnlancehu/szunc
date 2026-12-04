@@ -6,6 +6,7 @@ mod launch;
 mod reconnect;
 mod setup;
 mod storage;
+pub(crate) mod updates;
 
 use anyhow::{Context, Result};
 pub(crate) use launch::WindowIntent;
@@ -155,14 +156,22 @@ impl App {
                 window.hidden,
             )
             .and_then(|startup| {
-                ui::run(
+                let updates =
+                    updates::Updates::new(self.runtime.handle().clone());
+                let restart = ui::run(
                     startup,
                     window.activations,
                     &self.storage.handle,
                     &self.network,
                     window.log_updates,
                     &self.runtime,
-                )
+                    &updates,
+                )?;
+                Ok(if restart {
+                    updates.take_prepared()
+                } else {
+                    None
+                })
             })
         } else {
             Ok(None)

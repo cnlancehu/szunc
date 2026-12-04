@@ -39,7 +39,9 @@ export component InitializePage inherits VerticalLayout {
                     config: root.draft,
                     system: {
                         auto-start-enabled: root.draft-auto-start,
+                        auto-start-edited: root.draft-auto-start != root.saved-auto-start,
                         captive-portal-disabled: root.draft-captive-portal,
+                        captive-portal-edited: root.draft-captive-portal != root.saved-captive-portal,
                     },
                 },
                 username: account.username,

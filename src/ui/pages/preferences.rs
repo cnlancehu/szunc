@@ -5,13 +5,10 @@ use slint::ComponentHandle;
 use crate::{
     app::{SaveReport, Storage},
     logging::warn,
-    preferences::{
-        SystemPreferences,
-        system::{AutoStartState, SystemChanges},
-    },
+    preferences::{SystemPreferences, system::AutoStartState},
     ui::{
         App, AppState, AutoStartState as UiAutoStartState, SaveFeedback,
-        SaveStatus, SystemPreferencesDraft, SystemPreferencesState,
+        SaveStatus, SystemPreferencesState,
     },
 };
 
@@ -86,22 +83,6 @@ impl From<SystemPreferences> for SystemPreferencesState {
                 .captive_portal_disabled
                 .unwrap_or_default(),
         }
-    }
-}
-
-pub(super) fn system_changes(
-    app: &App,
-    draft: SystemPreferencesDraft,
-) -> SystemChanges {
-    let state = app.global::<AppState>();
-    let system = state.get_system_preferences();
-    SystemChanges {
-        auto_start: (state.get_auto_start_readable()
-            && state.get_auto_start_enabled() != draft.auto_start_enabled)
-            .then_some(draft.auto_start_enabled),
-        captive_portal_disabled: (system.captive_portal_readable
-            && system.captive_portal_disabled != draft.captive_portal_disabled)
-            .then_some(draft.captive_portal_disabled),
     }
 }
 

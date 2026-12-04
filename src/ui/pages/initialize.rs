@@ -49,7 +49,6 @@ pub(super) fn bind(
             ..Default::default()
         });
         let draft = request.preferences;
-        let system_changes = preferences::system_changes(&app, draft.system);
         let storage = storage.clone();
 
         let weak = weak.clone();
@@ -58,7 +57,7 @@ pub(super) fn bind(
                 let config = Config::try_from(draft.config)
                     .map_err(|error| error.to_string())?;
                 storage
-                    .initialize(mode, config, credentials, system_changes)
+                    .initialize(mode, config, credentials, draft.system.into())
                     .await
             }
             .await;

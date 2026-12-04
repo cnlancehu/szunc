@@ -17,13 +17,12 @@ pub(super) fn bind(app: &App, storage: Storage) {
     state.on_save_preferences(move |draft| {
         let Some(app) = weak.upgrade() else { return };
         let storage = preferences_storage.clone();
-        let system_changes = preferences::system_changes(&app, draft.system);
         save::submit(
             &app,
             async move {
                 let config = Config::try_from(draft.config)
                     .map_err(|error| error.to_string())?;
-                storage.save_preferences(config, system_changes).await
+                storage.save_preferences(config, draft.system.into()).await
             },
             |app, saved| {
                 let state = app.global::<AppState>();

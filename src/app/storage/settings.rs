@@ -91,6 +91,12 @@ fn save_system_preferences(
     changes: SystemChanges,
     report: &mut SaveReport,
 ) -> SystemPreferences {
+    let current = SystemPreferences::read();
+    let changes = current.needed_changes(changes);
+    if changes.auto_start.is_none() && changes.captive_portal_disabled.is_none()
+    {
+        return current;
+    }
     if let Some(enabled) = changes.auto_start {
         report.record("登录时启动", system::set_auto_start(enabled));
     }
