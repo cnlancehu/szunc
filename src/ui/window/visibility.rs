@@ -12,33 +12,46 @@ use slint::{
 };
 
 use crate::{
+    app::Storage,
     logging::log_error,
+    preferences::config::CloseBehavior,
     ui::{App, AppState, Page, WindowActions},
 };
 
-pub(super) fn bind_close(app: &App, tray_available: Arc<AtomicBool>) {
+pub(super) fn bind_close(
+    app: &App,
+    tray_available: Arc<AtomicBool>,
+    storage: Storage,
+) {
     let weak = app.as_weak();
     let tray = tray_available.clone();
+    let action_storage = storage.clone();
     app.global::<WindowActions>().on_request_close(move || {
         if let Some(app) = weak.upgrade() {
-            request_close(&app, tray.load(Ordering::Acquire));
+            request_close(&app, tray.load(Ordering::Acquire), &action_storage);
         }
     });
 
     let weak = app.as_weak();
     app.window().on_close_requested(move || {
         if let Some(app) = weak.upgrade() {
-            request_close(&app, tray_available.load(Ordering::Acquire));
+            request_close(
+                &app,
+                tray_available.load(Ordering::Acquire),
+                &storage,
+            );
         }
         CloseRequestResponse::KeepWindowShown
     });
 }
 
-fn request_close(app: &App, tray_available: bool) {
+fn request_close(app: &App, tray_available: bool, storage: &Storage) {
     let state = app.global::<AppState>();
     if tray_available
         && state.get_page() == Page::Home
-        && state.get_config().exit_behavior
+        && storage.config().is_ok_and(|config| {
+            config.close_behavior == CloseBehavior::HideToTray
+        })
     {
         log_error!("无法隐藏窗口", app.window().hide());
     } else {

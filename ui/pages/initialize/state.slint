@@ -1,5 +1,11 @@
 import { SaveFeedback } from "@ui/save-feedback.slint";
-import { Config } from "@ui/preferences.slint";
+import { PreferencesDraft } from "@ui/preferences.slint";
+
+export struct SetupRequest {
+    preferences: PreferencesDraft,
+    username: string,
+    password: string,
+}
 
 export global SetupState {
     in property <string> storage-directory;
@@ -7,5 +13,5 @@ export global SetupState {
     in property <bool> has-saved-account;
     in property <bool> recovering;
     in-out property <SaveFeedback> save-feedback;
-    callback complete-setup(config: Config, username: string, password: string, auto-start: bool, disable-captive-portal-popup: bool);
+    callback complete-setup(request: SetupRequest);
 }

@@ -3,13 +3,13 @@ use std::{io, sync::mpsc as thread_channel, thread, time::Duration};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use super::{
-    settings::{self, SaveReport, SystemChanges, SystemPreferences},
+    settings::{self, SaveReport},
     setup::{self, SetupMode},
 };
 use crate::{
-    config::Config,
     ipc::PrimaryInstance,
     logging::{LogState, LogWriter, error, info},
+    preferences::{Config, SystemPreferences, system::SystemChanges},
     secret::Credentials,
 };
 
@@ -136,13 +136,8 @@ impl Storage {
         mode: SetupMode,
         config: Config,
         credentials: Option<Credentials>,
-        auto_start: Option<bool>,
-        captive_portal: Option<bool>,
+        changes: SystemChanges,
     ) -> Result<SaveReport, String> {
-        let changes = SystemChanges {
-            auto_start,
-            captive_portal,
-        };
         self.request(move |reply| {
             Command::Initialize(mode, config, credentials, changes, reply)
         })
@@ -152,13 +147,8 @@ impl Storage {
     pub(crate) async fn save_preferences(
         &self,
         config: Config,
-        auto_start: Option<bool>,
-        captive_portal: Option<bool>,
+        changes: SystemChanges,
     ) -> Result<SaveReport, String> {
-        let changes = SystemChanges {
-            auto_start,
-            captive_portal,
-        };
         self.request(move |reply| {
             Command::SavePreferences(config, changes, reply)
         })
@@ -208,7 +198,7 @@ fn run(
                     info!("{name}");
                     let mut report = SaveReport::default();
                     report.saved.push(name);
-                    changes.apply(&mut report);
+                    settings::save_system_preferences(changes, &mut report);
                     report
                 }));
             }
@@ -255,7 +245,7 @@ fn save_preferences(
         });
         report.record("应用配置", result);
     }
-    changes.apply(&mut report);
+    settings::save_system_preferences(changes, &mut report);
     if report.failures.is_empty() {
         info!("设置已保存");
     }

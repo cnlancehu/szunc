@@ -1,17 +1,22 @@
-// Application settings stored in config.bin.
-@rust-attr(derive(serde::Serialize, serde::Deserialize))
-export struct Config {
-    drcom-enhanced-security: bool = true,
-    exit-behavior: bool = true,
-    reconnect-interval-seconds: int = 60,
-    trigger-network-events: bool = true,
-    trigger-power-events: bool = true,
+// Fields edited by the settings form and setup wizard.
+export struct ConfigDraft {
+    close-to-tray: bool,
+    reconnect-interval-seconds: int,
+    trigger-network-events: bool,
+    trigger-power-events: bool,
+    drcom-enhanced-security: bool,
+    drcom-seamless-auth: bool,
+    drcom-report-mobile: bool,
+}
 
-    // Advanced settings below
+export struct SystemPreferencesDraft {
+    auto-start-enabled: bool,
+    captive-portal-disabled: bool,
+}
 
-    drcom-seamless-auth: bool = false,
-    // true for mobile and false for non-mobile
-    drcom-reported-device-type: bool = false,
+export struct PreferencesDraft {
+    config: ConfigDraft,
+    system: SystemPreferencesDraft,
 }
 
 export enum AutoStartState {
@@ -23,7 +28,7 @@ export enum AutoStartState {
 }
 
 // The current system settings and their availability.
-export struct SystemPreferences {
+export struct SystemPreferencesState {
     initialized: bool,
     auto-start: AutoStartState,
     captive-portal-readable: bool,

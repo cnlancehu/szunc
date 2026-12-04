@@ -2,7 +2,7 @@ import { IconSet } from "@lucide";
 import { LButton, LFilledButton, LText } from "@ui/components.slint";
 import { PageStack } from "@ui/components/PageStack.slint";
 import { RefreshSystemPreferences } from "@ui/blocks/Preferences.slint";
-import { Config } from "@ui/preferences.slint";
+import { ConfigDraft } from "@ui/preferences.slint";
 import { SaveStatus } from "@ui/save-feedback.slint";
 import { AppState } from "@ui/state.slint";
 import { Palette, Size } from "@ui/style.slint";
@@ -21,7 +21,7 @@ export component InitializePage inherits VerticalLayout {
     in property <bool> active;
     private property <int> step-index: 0;
     private property <int> step-count: captive-portal.next-index;
-    private property <Config> draft;
+    private property <ConfigDraft> draft: AppState.config;
     private property <bool> saved-auto-start: AppState.auto-start-enabled;
     private property <bool> saved-captive-portal: AppState.system-preferences.captive-portal-disabled;
     private property <bool> draft-auto-start: root.saved-auto-start;
@@ -34,7 +34,17 @@ export component InitializePage inherits VerticalLayout {
     function advance() {
         if !next.enabled { return; }
         if root.last-step {
-            SetupState.complete-setup(root.draft, account.username, account.password, root.draft-auto-start, root.draft-captive-portal);
+            SetupState.complete-setup({
+                preferences: {
+                    config: root.draft,
+                    system: {
+                        auto-start-enabled: root.draft-auto-start,
+                        captive-portal-disabled: root.draft-captive-portal,
+                    },
+                },
+                username: account.username,
+                password: account.password,
+            });
         }
         else { root.step-index += 1; }
     }
@@ -98,7 +108,7 @@ export component InitializePage inherits VerticalLayout {
         exit-behavior := ConfigureExitBehavior {
             index: account.next-index;
             transition: pages.transition;
-            close-to-tray <=> root.draft.exit-behavior;
+            close-to-tray <=> root.draft.close-to-tray;
         }
 
         reconnect := ConfigureReconnect {

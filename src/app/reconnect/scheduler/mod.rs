@@ -24,8 +24,8 @@ use crate::{
         connection::{self, NetworkOutcome},
         storage::Configuration,
     },
-    config::Config,
     networking::probe,
+    preferences::Config,
 };
 
 const TIMER_TRIGGER: &str = "Triggered by Timer";
@@ -74,9 +74,9 @@ impl Scheduler {
         loop {
             let saved = configured(&config).filter(|_| automatic);
             let watch_network =
-                saved.is_some_and(|config| config.trigger_network_events);
+                saved.is_some_and(|config| config.reconnect.network_events);
             let watch_power =
-                saved.is_some_and(|config| config.trigger_power_events);
+                saved.is_some_and(|config| config.reconnect.power_events);
             let trigger = tokio::select! {
                 biased;
                 _ = &mut stopping => break,
@@ -182,8 +182,10 @@ fn reconnect_interval(
     config: &Configuration,
     automatic: bool,
 ) -> Option<Duration> {
-    let seconds = configured(config)?.reconnect_interval_seconds;
-    (automatic && seconds > 0).then(|| Duration::from_secs(seconds as u64))
+    if !automatic {
+        return None;
+    }
+    configured(config)?.reconnect.interval.duration()
 }
 
 fn next_deadline(interval: Option<Duration>) -> Option<Instant> {
@@ -205,9 +207,7 @@ async fn check(
     match config {
         Ok(Some(config)) => {
             connection::check(
-                config.drcom_seamless_auth,
-                config.drcom_reported_device_type,
-                config.drcom_enhanced_security,
+                config.drcom,
                 || {
                     state.send_if_modified(|state| {
                         if matches!(

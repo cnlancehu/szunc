@@ -1,13 +1,23 @@
-import { AutoStartState, Config, SystemPreferences } from "preferences.slint";
+import {
+    AutoStartState,
+    ConfigDraft,
+    SystemPreferencesState,
+} from "preferences.slint";
 
-export { AutoStartState, Config, SystemPreferences }
+export {
+    AutoStartState,
+    ConfigDraft,
+    PreferencesDraft,
+    SystemPreferencesDraft,
+    SystemPreferencesState,
+} from "preferences.slint";
 export {
     ResizeDirection,
     WindowActions,
     WindowState,
 } from "window/state.slint";
 export { LogLevel, LogEntry, LogViewModel } from "logging.slint";
-export { SetupState } from "pages/initialize/state.slint";
+export { SetupRequest, SetupState } from "pages/initialize/state.slint";
 export { ConfigErrorState } from "pages/config-error/state.slint";
 export { SettingsState } from "pages/settings/state.slint";
 export {
@@ -28,8 +38,10 @@ export global AppInfo {
 
 export global AppState {
     in property <Page> page: Page.Starting;
-    in property <Config> config;
-    in property <SystemPreferences> system-preferences;
+    in property <ConfigDraft> config;
+    in property <int> minimum-reconnect-interval-seconds;
+    in property <int> maximum-reconnect-interval-seconds;
+    in property <SystemPreferencesState> system-preferences;
     in property <ConnectionStatus> connection-status: ConnectionStatus.Connecting;
     in property <bool> network-check-in-progress;
     out property <bool> auto-start-available: system-preferences.auto-start != AutoStartState.Unavailable;

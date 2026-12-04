@@ -5,6 +5,7 @@ use slint::ComponentHandle;
 use super::preferences;
 use crate::{
     app::Storage,
+    preferences::Config,
     secret::Credentials,
     ui::{App, AppState, SaveFeedback, SaveStatus, SettingsState},
 };
@@ -13,17 +14,17 @@ pub(super) fn bind(app: &App, storage: Storage) {
     let state = app.global::<SettingsState>();
     let weak = app.as_weak();
     let preferences_storage = storage.clone();
-    state.on_save_preferences(move |config, auto_start, captive_portal| {
+    state.on_save_preferences(move |draft| {
         let Some(app) = weak.upgrade() else { return };
         let storage = preferences_storage.clone();
-        let (auto_start, captive_portal) =
-            preferences::changes(&app, auto_start, captive_portal);
+        let system_changes = preferences::system_changes(&app, draft.system);
         save::submit(
             &app,
             async move {
-                let report = storage
-                    .save_preferences(config, auto_start, captive_portal)
-                    .await?;
+                let config = Config::try_from(draft.config)
+                    .map_err(|error| error.to_string())?;
+                let report =
+                    storage.save_preferences(config, system_changes).await?;
                 let config = storage.config()?;
                 let system = storage.system_preferences().await;
                 Ok((report, config, system))
@@ -31,7 +32,7 @@ pub(super) fn bind(app: &App, storage: Storage) {
             |app, (report, config, system)| {
                 let state = app.global::<AppState>();
                 preferences::show_system_preferences(app, system);
-                state.set_config(config);
+                state.set_config(config.into());
                 report.into()
             },
         );

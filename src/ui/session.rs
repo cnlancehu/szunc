@@ -35,7 +35,7 @@ pub(crate) fn run(
         .push(pages::bind_logs(&app, log_updates)?);
 
     let hidden = pages::open_startup(&app, startup, storage);
-    window::setup(&app, hidden, tray_available)?;
+    window::setup(&app, hidden, tray_available, storage)?;
     // An activation received during startup runs after the initial show/hide.
     let weak = app.as_weak();
     subscriptions.tasks.push(slint::spawn_local(async move {

@@ -1,10 +1,10 @@
 import { ReconnectOptions } from "@ui/blocks/Preferences.slint";
-import { Config } from "@ui/preferences.slint";
+import { ConfigDraft } from "@ui/preferences.slint";
 import { StepPane } from "../StepPane.slint";
 import { Recommended } from "@ui/pages/initialize/recommendation.slint";
 
 export component ConfigureReconnect inherits StepPane {
-    in-out property <Config> config;
+    in-out property <ConfigDraft> config;
     title: "自动重连";
     focus-content => { options.focus(); }
 

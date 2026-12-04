@@ -11,7 +11,7 @@ mod storage;
 use anyhow::{Context, Result};
 pub(crate) use launch::WindowIntent;
 pub(crate) use reconnect::{ConnectionStatus, Reconnect};
-pub(crate) use settings::{AutoStartState, SaveReport, SystemPreferences};
+pub(crate) use settings::SaveReport;
 pub(crate) use setup::{SetupInfo, SetupMode};
 pub(crate) use storage::Storage;
 use tokio::{
@@ -22,8 +22,8 @@ use tokio::{
 use crate::{
     ExitReason,
     cli::LaunchMode,
-    config::{self, Config},
     logging::{LogState, error},
+    preferences::{Config, config},
     ui,
 };
 

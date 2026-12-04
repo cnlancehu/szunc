@@ -1,10 +1,10 @@
-import { Config } from "@ui/preferences.slint";
+import { PreferencesDraft } from "@ui/preferences.slint";
 import { SaveFeedback, SaveStatus } from "@ui/save-feedback.slint";
 
 export global SettingsState {
     in-out property <SaveFeedback> save-feedback;
 
-    callback save-preferences(config: Config, auto-start: bool, disable-captive-portal-popup: bool);
+    callback save-preferences(draft: PreferencesDraft);
     callback save-campus-account(username: string, password: string);
 
     public function dismiss-save-feedback() {

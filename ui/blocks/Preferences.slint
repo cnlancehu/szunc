@@ -51,8 +51,8 @@ export component ReconnectOptions inherits VerticalLayout {
         }
 
         interval-field := LNumberInput {
-            minimum-positive: 10;
-            maximum: 3600;
+            minimum-positive: AppState.minimum-reconnect-interval-seconds;
+            maximum: AppState.maximum-reconnect-interval-seconds;
             enabled: root.enabled;
             label: "每轮检查结束后等待的秒数，0 表示关闭定时检查";
         }
@@ -62,7 +62,8 @@ export component ReconnectOptions inherits VerticalLayout {
         }
 
         LText {
-            text: "（10 ~ 3600 秒，0 表示关闭）";
+            text: "（" + AppState.minimum-reconnect-interval-seconds
+                + " ~ " + AppState.maximum-reconnect-interval-seconds + " 秒，0 表示关闭）";
             color: Palette.gray3;
             font-size: Size.text-hs;
         }

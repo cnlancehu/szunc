@@ -3,8 +3,8 @@ use anyhow::{Context, Result, ensure};
 const ALLOWED_FILES: [&str; 2] = ["icon.svg", "log.bin"];
 
 use crate::{
-    config::{self, Config},
     logging::error,
+    preferences::{Config, config},
     secret::{self, Credentials},
 };
 

@@ -2,10 +2,10 @@
 
 pub mod app;
 pub mod cli;
-pub mod config;
 pub mod ipc;
 pub mod logging;
 pub mod networking;
+pub mod preferences;
 pub mod secret;
 pub mod ui;
 pub mod update;

@@ -14,7 +14,11 @@ use reqwest::{
 };
 use url::{Host, Url};
 
-use crate::{logging::error, networking::client};
+use crate::{
+    logging::error,
+    networking::client,
+    preferences::config::{DrComAuthentication, DrComDeviceType},
+};
 
 const PORTAL_IP: Ipv4Addr = Ipv4Addr::new(172, 30, 255, 42);
 const LOGIN_URL: &str = "http://172.30.255.42:801/eportal/";
@@ -118,13 +122,13 @@ pub fn probe(
     Some(redirect)
 }
 
-pub async fn login(
+pub(crate) async fn login(
     redirect: &PortalRedirect,
     username: &str,
     password: &str,
 
-    drcom_seamless_auth: bool,
-    drcom_reported_device_type: bool,
+    device_type: DrComDeviceType,
+    authentication: DrComAuthentication,
     submitting: impl FnOnce(),
 ) -> Result<()> {
     let mut url = Url::parse(LOGIN_URL).expect("static URL must be valid");
@@ -142,12 +146,11 @@ pub async fn login(
     // ,1,	Mobile	Standard authentication
     // ,b,	Non-mobile	Seamless authentication
     // ,a,	Mobile	Seamless authentication
-    // drcom_reported_device_type is true for mobile and false for non-mobile.
-    let prefix = match (drcom_reported_device_type, drcom_seamless_auth) {
-        (true, true) => ",a,",
-        (true, false) => ",1,",
-        (false, true) => ",b,",
-        (false, false) => ",0,",
+    let prefix = match (device_type, authentication) {
+        (DrComDeviceType::Mobile, DrComAuthentication::Seamless) => ",a,",
+        (DrComDeviceType::Mobile, DrComAuthentication::Standard) => ",1,",
+        (DrComDeviceType::NonMobile, DrComAuthentication::Seamless) => ",b,",
+        (DrComDeviceType::NonMobile, DrComAuthentication::Standard) => ",0,",
     };
 
     let account = format!("{prefix}{username}");

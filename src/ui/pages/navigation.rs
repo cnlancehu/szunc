@@ -3,7 +3,8 @@ use slint::ComponentHandle;
 use super::{config_error, initialize};
 use crate::{
     app::{SetupInfo, SetupMode, Startup, Storage},
-    ui::{App, AppState, Config, Page},
+    preferences::Config,
+    ui::{App, AppState, Page},
 };
 
 /// Select the first page and return whether the window should start hidden.
@@ -40,6 +41,6 @@ pub(super) fn show_setup(
 
 pub(super) fn show_home(app: &App, config: Config) {
     let state = app.global::<AppState>();
-    state.set_config(config);
+    state.set_config(config.into());
     state.set_page(Page::Home);
 }

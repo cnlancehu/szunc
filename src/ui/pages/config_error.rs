@@ -3,7 +3,7 @@ use slint::ComponentHandle;
 use super::navigation;
 use crate::{
     app::{SetupMode, Storage},
-    config::{self, LoadError},
+    preferences::config::{self, LoadError},
     ui::{App, AppState, ConfigErrorState, Page},
 };
 

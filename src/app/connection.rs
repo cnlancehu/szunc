@@ -3,6 +3,7 @@ use tokio::sync::Semaphore;
 
 use crate::{
     networking::{Status, drcom, probe, srun},
+    preferences::config::DrComConfig,
     secret::{self, Credentials},
 };
 
@@ -13,14 +14,11 @@ pub(super) enum NetworkOutcome {
 }
 
 pub(super) async fn check(
-    drcom_seamless_auth: bool,
-    drcom_reported_device_type: bool,
-    drcom_enhanced_security: bool,
-
+    drcom_config: DrComConfig,
     authenticating: impl Fn(),
     submitting: impl FnOnce(),
 ) -> Result<NetworkOutcome> {
-    let message = match probe::execute(drcom_enhanced_security).await {
+    let message = match probe::execute(drcom_config.enhanced_security).await {
         Status::Online => return Ok(NetworkOutcome::AlreadyOnline),
         Status::NeedDrComLogin(portal) => {
             authenticating();
@@ -29,8 +27,8 @@ pub(super) async fn check(
                 &portal,
                 &credentials.username,
                 &credentials.password,
-                drcom_seamless_auth,
-                drcom_reported_device_type,
+                drcom_config.device_type,
+                drcom_config.authentication,
                 submitting,
             )
             .await?;

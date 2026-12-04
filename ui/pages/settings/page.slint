@@ -3,7 +3,7 @@ import { LButton, LFilledButton } from "@ui/components.slint";
 import { PageStack } from "@ui/components/PageStack.slint";
 import { RefreshSystemPreferences } from "@ui/blocks/Preferences.slint";
 import { SecretInput } from "@ui/blocks/SecretInput.slint";
-import { Config } from "@ui/preferences.slint";
+import { ConfigDraft } from "@ui/preferences.slint";
 import { SaveStatus } from "@ui/save-feedback.slint";
 import { AppState } from "@ui/state.slint";
 import { Palette, Size } from "@ui/style.slint";
@@ -13,8 +13,8 @@ import { SettingsState } from "state.slint";
 
 export component SettingsPage inherits VerticalLayout {
     in property <bool> active;
-    private property <Config> saved-config: AppState.config;
-    private property <Config> draft: root.saved-config;
+    private property <ConfigDraft> saved-config: AppState.config;
+    private property <ConfigDraft> draft: root.saved-config;
     private property <bool> saved-auto-start: AppState.auto-start-enabled;
     private property <bool> draft-auto-start: root.saved-auto-start;
     private property <bool> saved-captive-portal: AppState.system-preferences.captive-portal-disabled;
@@ -33,7 +33,13 @@ export component SettingsPage inherits VerticalLayout {
         if root.editing-account {
             SettingsState.save-campus-account(account.username, account.password);
         } else {
-            SettingsState.save-preferences(root.draft, root.draft-auto-start, root.draft-captive-portal);
+            SettingsState.save-preferences({
+                config: root.draft,
+                system: {
+                    auto-start-enabled: root.draft-auto-start,
+                    captive-portal-disabled: root.draft-captive-portal,
+                },
+            });
         }
     }
 

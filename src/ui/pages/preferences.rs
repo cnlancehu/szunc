@@ -3,14 +3,15 @@ use std::{cell::Cell, rc::Rc};
 use slint::ComponentHandle;
 
 use crate::{
-    app::{
-        AutoStartState, SaveReport, Storage,
-        SystemPreferences as NativeSystemPreferences,
-    },
+    app::{SaveReport, Storage},
     logging::warn,
+    preferences::{
+        SystemPreferences,
+        system::{AutoStartState, SystemChanges},
+    },
     ui::{
         App, AppState, AutoStartState as UiAutoStartState, SaveFeedback,
-        SaveStatus, SystemPreferences,
+        SaveStatus, SystemPreferencesDraft, SystemPreferencesState,
     },
 };
 
@@ -58,10 +59,9 @@ pub(super) fn bind(app: &App, storage: &Storage) {
     state.invoke_refresh_system_preferences();
 }
 
-// Sync to ui
 pub(super) fn show_system_preferences(
     app: &App,
-    result: Result<NativeSystemPreferences, String>,
+    result: Result<SystemPreferences, String>,
 ) {
     match result {
         Ok(system) => app
@@ -71,8 +71,8 @@ pub(super) fn show_system_preferences(
     }
 }
 
-impl From<NativeSystemPreferences> for SystemPreferences {
-    fn from(system: NativeSystemPreferences) -> Self {
+impl From<SystemPreferences> for SystemPreferencesState {
+    fn from(system: SystemPreferences) -> Self {
         let auto_start = match system.auto_start {
             AutoStartState::Unavailable => UiAutoStartState::Unavailable,
             AutoStartState::Unreadable => UiAutoStartState::Unreadable,
@@ -85,33 +85,34 @@ impl From<NativeSystemPreferences> for SystemPreferences {
         Self {
             initialized: true,
             auto_start,
-            captive_portal_readable: system.captive_portal.is_some(),
-            captive_portal_disabled: system.captive_portal.unwrap_or_default(),
+            captive_portal_readable: system.captive_portal_disabled.is_some(),
+            captive_portal_disabled: system
+                .captive_portal_disabled
+                .unwrap_or_default(),
         }
     }
 }
 
-pub(super) fn changes(
+pub(super) fn system_changes(
     app: &App,
-    auto_start: bool,
-    captive_portal: bool,
-) -> (Option<bool>, Option<bool>) {
+    draft: SystemPreferencesDraft,
+) -> SystemChanges {
     let state = app.global::<AppState>();
     let system = state.get_system_preferences();
-    (
-        (state.get_auto_start_readable()
-            && state.get_auto_start_enabled() != auto_start)
-            .then_some(auto_start),
-        (system.captive_portal_readable
-            && system.captive_portal_disabled != captive_portal)
-            .then_some(captive_portal),
-    )
+    SystemChanges {
+        auto_start: (state.get_auto_start_readable()
+            && state.get_auto_start_enabled() != draft.auto_start_enabled)
+            .then_some(draft.auto_start_enabled),
+        captive_portal_disabled: (system.captive_portal_readable
+            && system.captive_portal_disabled != draft.captive_portal_disabled)
+            .then_some(draft.captive_portal_disabled),
+    }
 }
 
 fn read_failed(app: &App, error: impl std::fmt::Debug) {
     warn!("无法读取系统设置", details: error);
     app.global::<AppState>()
-        .set_system_preferences(SystemPreferences {
+        .set_system_preferences(SystemPreferencesState {
             initialized: true,
             ..Default::default()
         });

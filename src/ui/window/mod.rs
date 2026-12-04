@@ -16,6 +16,7 @@ pub(super) use visibility::show;
 #[cfg(not(target_os = "linux"))]
 use self::tray::Tray;
 use super::App;
+use crate::app::Storage;
 
 pub(super) fn create() -> anyhow::Result<(App, Arc<AtomicBool>)> {
     #[cfg(not(target_os = "linux"))]
@@ -40,9 +41,10 @@ pub(super) fn setup(
     app: &App,
     hidden: bool,
     tray_available: Arc<AtomicBool>,
+    storage: &Storage,
 ) -> Result<(), EventLoopError> {
     events::bind(app);
     gestures::bind(app);
-    visibility::bind_close(app, tray_available.clone());
+    visibility::bind_close(app, tray_available.clone(), storage.clone());
     visibility::initialize(app, hidden, tray_available)
 }
