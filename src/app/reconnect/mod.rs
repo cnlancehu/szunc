@@ -32,47 +32,37 @@ struct ManualRequest {
 #[derive(Clone)]
 pub(crate) struct Reconnect {
     manual: mpsc::Sender<ManualRequest>,
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
     pub network_changed: watch::Sender<u64>,
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
     pub resumed: mpsc::Sender<()>,
     state: watch::Receiver<ConnectionState>,
 }
 
 pub(super) struct Scheduler {
     manual: mpsc::Receiver<ManualRequest>,
-    network_changed: Option<watch::Receiver<u64>>,
-    resumed: Option<mpsc::Receiver<()>>,
+    network_changed: watch::Receiver<u64>,
+    resumed: mpsc::Receiver<()>,
     state: watch::Sender<ConnectionState>,
 }
 
 impl Reconnect {
     pub(super) fn channel() -> (Self, Scheduler) {
         let (manual, manual_requests) = mpsc::channel(MANUAL_QUEUE_CAPACITY);
-        #[cfg(any(windows, target_os = "macos"))]
         let (network_changed, network_events) = watch::channel(0);
-        #[cfg(any(windows, target_os = "macos"))]
         let (resumed, power_events) = mpsc::channel(1);
         let (updates, state) = watch::channel(ConnectionState::default());
         (
             Self {
                 manual,
-                #[cfg(any(windows, target_os = "macos"))]
                 network_changed,
-                #[cfg(any(windows, target_os = "macos"))]
                 resumed,
                 state,
             },
             Scheduler {
                 manual: manual_requests,
-                network_changed: cfg_select! {
-                    any(windows, target_os = "macos") => Some(network_events),
-                    _ => None,
-                },
-                resumed: cfg_select! {
-                    any(windows, target_os = "macos") => Some(power_events),
-                    _ => None,
-                },
+                network_changed: network_events,
+                resumed: power_events,
                 state: updates,
             },
         )

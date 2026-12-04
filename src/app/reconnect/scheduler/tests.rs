@@ -1,4 +1,5 @@
 use tokio::{
+    sync::mpsc,
     task::JoinHandle,
     time::{advance, timeout},
 };
@@ -29,8 +30,6 @@ struct Harness {
     probes: mpsc::UnboundedReceiver<(PendingProbe, Arc<AtomicBool>)>,
     confirmations: mpsc::UnboundedReceiver<oneshot::Sender<bool>>,
     configurations: watch::Sender<Configuration>,
-    network_changed: watch::Sender<u64>,
-    resumed: mpsc::Sender<()>,
     reconnect: Reconnect,
     stop: oneshot::Sender<()>,
     task: JoinHandle<()>,
@@ -43,11 +42,7 @@ impl Harness {
 
     fn with_mode(config: Config, automatic: bool) -> Self {
         let (automatic, mode) = watch::channel(automatic);
-        let (reconnect, mut scheduler) = Reconnect::channel();
-        let (network_changed, network_events) = watch::channel(0);
-        let (resumed, resumes) = mpsc::channel(1);
-        scheduler.network_changed = Some(network_events);
-        scheduler.resumed = Some(resumes);
+        let (reconnect, scheduler) = Reconnect::channel();
         let (configurations, config) = watch::channel(Ok(Some(config)));
         let (stop, stopping) = oneshot::channel();
         let (started, probes) = mpsc::unbounded_channel();
@@ -75,8 +70,6 @@ impl Harness {
             probes,
             confirmations,
             configurations,
-            network_changed,
-            resumed,
             reconnect,
             stop,
             task,
@@ -165,17 +158,18 @@ async fn switching_paths_cancels_old_work_and_transfers_manual_waiters() {
     let old = harness.next_probe().await;
     let network = harness.reconnect.clone();
     let manual = tokio::spawn(async move { network.execute().await });
-    harness.network_changed.send_replace(0);
-    harness.resumed.try_send(()).unwrap();
+    harness.reconnect.network_changed.send_replace(0);
+    harness.reconnect.resumed.try_send(()).unwrap();
     tokio::task::yield_now().await;
     assert!(harness.probes.try_recv().is_err());
 
     harness
+        .reconnect
         .network_changed
         .send_modify(|generation| *generation += 1);
     let new = harness.next_probe().await;
     assert!(old.send(Ok(NetworkOutcome::Online("old"))).is_err());
-    harness.resumed.try_send(()).unwrap();
+    harness.reconnect.resumed.try_send(()).unwrap();
     tokio::task::yield_now().await;
     assert!(harness.probes.try_recv().is_err());
     new.send(Ok(NetworkOutcome::Offline)).ok().unwrap();
@@ -267,7 +261,7 @@ async fn a_path_change_cancels_confirmation_and_transfers_the_manual_caller() {
 
     advance(CHECK_TIMEOUT).await;
     let confirm = harness.next_confirmation().await;
-    harness.network_changed.send_replace(1);
+    harness.reconnect.network_changed.send_replace(1);
     let replacement = harness.next_probe().await;
     assert!(confirm.is_closed());
     assert!(!manual.is_finished());
@@ -358,9 +352,10 @@ async fn system_events_follow_saved_settings_and_manual_requests_bypass_them() {
     harness.idle().await;
 
     harness
+        .reconnect
         .network_changed
         .send_modify(|generation| *generation += 1);
-    harness.resumed.try_send(()).unwrap();
+    harness.reconnect.resumed.try_send(()).unwrap();
     assert!(
         timeout(Duration::from_secs(1), harness.probes.recv())
             .await
@@ -375,6 +370,7 @@ async fn system_events_follow_saved_settings_and_manual_requests_bypass_them() {
     config.reconnect.network_events = true;
     let _ = harness.configurations.send_replace(Ok(Some(config)));
     harness
+        .reconnect
         .network_changed
         .send_modify(|generation| *generation += 1);
     let network = harness.next_probe().await;
@@ -383,7 +379,7 @@ async fn system_events_follow_saved_settings_and_manual_requests_bypass_them() {
 
     config.reconnect.power_events = true;
     let _ = harness.configurations.send_replace(Ok(Some(config)));
-    harness.resumed.try_send(()).unwrap();
+    harness.reconnect.resumed.try_send(()).unwrap();
     let resumed = harness.next_probe().await;
     assert!(resumed.send(Ok(NetworkOutcome::AlreadyOnline)).is_ok());
     assert_eq!(harness.idle().await, ConnectionStatus::Online);

@@ -11,7 +11,7 @@ use std::{
 
 use tokio::{
     runtime::Runtime,
-    sync::{mpsc, oneshot, watch},
+    sync::{oneshot, watch},
     time::{Instant, sleep_until},
 };
 
@@ -100,7 +100,8 @@ impl Scheduler {
                     config = next;
                     continue;
                 }
-                generation = next_network_event(&mut self.network_changed) => {
+                Ok(()) = self.network_changed.changed() => {
+                    let generation = *self.network_changed.borrow_and_update();
                     let switched = generation != network_generation;
                     network_generation = generation;
                     if !watch_network && (!switched || check.is_idle()) { continue; }
@@ -124,7 +125,7 @@ impl Scheduler {
                     "Manually triggered"
                 }
                 _ = ready(()), if startup_pending => "Startup check",
-                _ = receive_event(&mut self.resumed) => {
+                Some(()) = self.resumed.recv() => {
                     if !watch_power { continue; }
                     "Triggered by Power events"
                 }
@@ -143,9 +144,7 @@ impl Scheduler {
                     },
                     async move {
                         let same_network =
-                            network.as_ref().is_none_or(|events| {
-                                *events.borrow() == network_generation
-                            });
+                            *network.borrow() == network_generation;
                         same_network && confirmation.await
                     },
                     &self.state,
@@ -154,24 +153,6 @@ impl Scheduler {
         }
         check.cancel().await;
     }
-}
-
-async fn next_network_event(events: &mut Option<watch::Receiver<u64>>) -> u64 {
-    if let Some(events) = events
-        && events.changed().await.is_ok()
-    {
-        return *events.borrow_and_update();
-    }
-    pending().await
-}
-
-async fn receive_event(events: &mut Option<mpsc::Receiver<()>>) {
-    if let Some(events) = events
-        && events.recv().await.is_some()
-    {
-        return;
-    }
-    pending().await
 }
 
 fn configured(config: &Configuration) -> Option<&Config> {
