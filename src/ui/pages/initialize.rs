@@ -57,23 +57,20 @@ pub(super) fn bind(
             let result = async {
                 let config = Config::try_from(draft.config)
                     .map_err(|error| error.to_string())?;
-                let report = storage
+                storage
                     .initialize(mode, config, credentials, system_changes)
-                    .await?;
-                let config = storage.config()?;
-                let system = storage.system_preferences().await;
-                Ok::<_, String>((report, config, system))
+                    .await
             }
             .await;
             let Some(app) = weak.upgrade() else { return };
             match result {
-                Ok((report, config, system)) => {
-                    preferences::show_system_preferences(&app, system);
-                    if !report.failures.is_empty() {
+                Ok(saved) => {
+                    preferences::show_system_preferences(&app, saved.system);
+                    if !saved.report.failures.is_empty() {
                         app.global::<SettingsState>()
-                            .set_save_feedback(report.into());
+                            .set_save_feedback(saved.report.into());
                     }
-                    navigation::show_home(&app, config);
+                    navigation::show_home(&app, saved.config);
                     app.global::<SetupState>()
                         .set_save_feedback(SaveFeedback::default());
                 }

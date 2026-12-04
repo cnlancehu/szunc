@@ -23,17 +23,13 @@ pub(super) fn bind(app: &App, storage: Storage) {
             async move {
                 let config = Config::try_from(draft.config)
                     .map_err(|error| error.to_string())?;
-                let report =
-                    storage.save_preferences(config, system_changes).await?;
-                let config = storage.config()?;
-                let system = storage.system_preferences().await;
-                Ok((report, config, system))
+                storage.save_preferences(config, system_changes).await
             },
-            |app, (report, config, system)| {
+            |app, saved| {
                 let state = app.global::<AppState>();
-                preferences::show_system_preferences(app, system);
-                state.set_config(config.into());
-                report.into()
+                preferences::show_system_preferences(app, saved.system);
+                state.set_config(saved.config.into());
+                saved.report.into()
             },
         );
     });

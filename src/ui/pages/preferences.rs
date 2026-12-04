@@ -42,7 +42,10 @@ pub(super) fn bind(app: &App, storage: &Storage) {
                 let Some(app) = app_handle.upgrade() else {
                     return;
                 };
-                show_system_preferences(&app, result);
+                match result {
+                    Ok(system) => show_system_preferences(&app, system),
+                    Err(error) => read_failed(&app, error),
+                }
                 if pending.replace(Refresh::Reading) != Refresh::RequestedAgain
                 {
                     break;
@@ -59,16 +62,9 @@ pub(super) fn bind(app: &App, storage: &Storage) {
     state.invoke_refresh_system_preferences();
 }
 
-pub(super) fn show_system_preferences(
-    app: &App,
-    result: Result<SystemPreferences, String>,
-) {
-    match result {
-        Ok(system) => app
-            .global::<AppState>()
-            .set_system_preferences(system.into()),
-        Err(error) => read_failed(app, error),
-    }
+pub(super) fn show_system_preferences(app: &App, system: SystemPreferences) {
+    app.global::<AppState>()
+        .set_system_preferences(system.into());
 }
 
 impl From<SystemPreferences> for SystemPreferencesState {

@@ -4,16 +4,14 @@
 mod connection;
 mod launch;
 mod reconnect;
-mod settings;
 mod setup;
 mod storage;
 
 use anyhow::{Context, Result};
 pub(crate) use launch::WindowIntent;
 pub(crate) use reconnect::{ConnectionStatus, Reconnect};
-pub(crate) use settings::SaveReport;
 pub(crate) use setup::{SetupInfo, SetupMode};
-pub(crate) use storage::Storage;
+pub(crate) use storage::{SaveReport, Storage};
 use tokio::{
     runtime::{Builder, Runtime},
     sync::watch,

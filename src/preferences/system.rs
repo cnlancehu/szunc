@@ -1,3 +1,7 @@
+#[cfg(any(windows, target_os = "macos"))]
+use anyhow::Context;
+use anyhow::Result;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AutoStartState {
     #[cfg_attr(windows, allow(dead_code))]
@@ -60,4 +64,22 @@ fn read_auto_start() -> AutoStartState {
 pub(crate) struct SystemChanges {
     pub auto_start: Option<bool>,
     pub captive_portal_disabled: Option<bool>,
+}
+
+pub(crate) fn set_auto_start(enabled: bool) -> Result<()> {
+    #[cfg(any(windows, target_os = "macos"))]
+    crate::service::auto_start::configure(enabled, crate::exe_path())
+        .context("无法设置登录时启动")?;
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let _ = enabled;
+    Ok(())
+}
+
+pub(crate) fn set_captive_portal_disabled(disabled: bool) -> Result<()> {
+    #[cfg(windows)]
+    crate::service::captive_portal::configure(disabled)
+        .context("无法保存 Windows 认证弹窗设置")?;
+    #[cfg(not(windows))]
+    let _ = disabled;
+    Ok(())
 }
