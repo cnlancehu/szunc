@@ -2,11 +2,10 @@ use std::{io, sync::mpsc as thread_channel, thread, time::Duration};
 
 use tokio::sync::{mpsc, watch};
 
-use super::{Command, Configuration, Storage, settings};
+use super::{Command, Configuration, Storage, settings, setup};
 use crate::{
-    app::setup,
     ipc::PrimaryInstance,
-    logging::{LogState, LogWriter},
+    logging::{LogState, LogUpdate, LogWriter},
     preferences::SystemPreferences,
 };
 
@@ -18,11 +17,12 @@ pub(in crate::app) struct StorageThread {
 }
 
 impl StorageThread {
-    pub(in crate::app) fn start(
-        initial: Configuration,
-        logs: LogState,
-    ) -> io::Result<Self> {
-        let writer = LogWriter::start(logs, matches!(&initial, Ok(Some(_))))?;
+    pub(in crate::app) fn start()
+    -> io::Result<(Self, mpsc::UnboundedReceiver<LogUpdate>)> {
+        let initial = Configuration::load();
+        let (logs, updates) = LogState::new();
+        let writer =
+            LogWriter::start(logs, matches!(initial, Configuration::Ready(_)))?;
         let (sender, commands) = mpsc::unbounded_channel();
         let (published, configuration) = watch::channel(initial);
         let (done, finished) = thread_channel::channel();
@@ -40,13 +40,14 @@ impl StorageThread {
                     .send(primary.and_then(|guard| flushed.map(|()| guard)));
             },
         )?;
-        Ok(Self {
+        let thread = Self {
             handle: Storage {
                 commands: sender,
                 configuration,
             },
             finished,
-        })
+        };
+        Ok((thread, updates))
     }
 
     pub(in crate::app) fn finish(
@@ -77,7 +78,8 @@ fn run(
     while let Some(command) = commands.blocking_recv() {
         match command {
             Command::InspectSetup(reply) => {
-                let _ = reply.send(Ok(setup::inspect()));
+                let mode = configuration.borrow().setup_mode();
+                let _ = reply.send(mode.map(setup::inspect));
             }
             Command::ReadSystemPreferences(reply) => {
                 if !reply.is_closed() {
@@ -85,7 +87,6 @@ fn run(
                 }
             }
             Command::Initialize {
-                mode,
                 config,
                 credentials,
                 changes,
@@ -94,7 +95,6 @@ fn run(
                 let _ = reply.send(settings::initialize(
                     &configuration,
                     logs,
-                    mode,
                     config,
                     credentials,
                     changes,

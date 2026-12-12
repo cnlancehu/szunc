@@ -10,11 +10,10 @@ use std::{
 use anyhow::{Error, Result, anyhow};
 use tokio::{sync::watch, task::JoinSet, time::timeout};
 
-use super::{ConnectionState, ConnectionStatus, ManualReply, TIMER_TRIGGER};
-use crate::{
-    app::connection::NetworkOutcome,
-    logging::{error, info},
+use super::{
+    ConnectionState, ConnectionStatus, ManualReply, NetworkOutcome, Trigger,
 };
+use crate::logging::{error, info};
 
 pub(super) const CHECK_TIMEOUT: Duration = Duration::from_secs(25);
 // Leave time to send the result before the IPC server's 30-second deadline.
@@ -28,7 +27,7 @@ struct AuthenticationUnconfirmed;
 /// including when a path change requires replacing the in-flight probe.
 #[derive(Default)]
 pub(super) struct ActiveCheck {
-    task: JoinSet<Result<&'static str>>,
+    task: JoinSet<(Trigger, Result<NetworkOutcome>)>,
     replies: Vec<ManualReply>,
 }
 
@@ -44,7 +43,7 @@ impl ActiveCheck {
 
     pub(super) fn start<F>(
         &mut self,
-        trigger: &'static str,
+        trigger: Trigger,
         probe: impl FnOnce(Arc<AtomicBool>) -> F,
         confirm_online: impl Future<Output = bool> + Send + 'static,
         state: &watch::Sender<ConnectionState>,
@@ -55,33 +54,10 @@ impl ActiveCheck {
         let probe = probe(Arc::clone(&submitted));
         state.send_modify(|state| state.checking = true);
         self.task.spawn(async move {
-            match check_with_confirmation(probe, &submitted, confirm_online)
-                .await
-            {
-                Ok(NetworkOutcome::AlreadyOnline) => {
-                    let message = "当前在线";
-                    if trigger != TIMER_TRIGGER {
-                        info!("{message}", details: format_args!("{trigger}"));
-                    }
-                    Ok(message)
-                }
-                Ok(NetworkOutcome::Online(message)) => {
-                    info!("{message}", details: format_args!("{trigger}"));
-                    Ok(message)
-                }
-                Ok(NetworkOutcome::Offline) => {
-                    let message = "似乎不在校园网范围内";
-                    error!("{message}", details: format_args!("{trigger}"));
-                    Err(anyhow!(message))
-                }
-                Err(error) => {
-                    error!(
-                        "{error}",
-                        details: format_args!("{error:#?}\n{trigger}"),
-                    );
-                    Err(error)
-                }
-            }
+            let outcome =
+                check_with_confirmation(probe, &submitted, confirm_online)
+                    .await;
+            (trigger, outcome)
         });
     }
 
@@ -92,7 +68,12 @@ impl ActiveCheck {
         let Some(outcome) = self.task.join_next().await else {
             return;
         };
-        let result = outcome.unwrap_or_else(|error| Err(error.into()));
+        // Only publish results accepted by the scheduler. A path change can
+        // discard a finished probe before this branch runs.
+        let result = match outcome {
+            Ok((trigger, outcome)) => report(trigger, outcome),
+            Err(error) => Err(error.into()),
+        };
         let status = match &result {
             Ok(_) => ConnectionStatus::Online,
             Err(error) if error.is::<AuthenticationUnconfirmed>() => {
@@ -113,6 +94,31 @@ impl ActiveCheck {
     pub(super) async fn cancel(&mut self) {
         self.task.shutdown().await;
     }
+}
+
+fn report(
+    trigger: Trigger,
+    outcome: Result<NetworkOutcome>,
+) -> Result<&'static str> {
+    let reason = trigger.label();
+    let message = match outcome {
+        Ok(NetworkOutcome::AlreadyOnline) if trigger == Trigger::Timer => {
+            return Ok("当前在线");
+        }
+        Ok(NetworkOutcome::AlreadyOnline) => "当前在线",
+        Ok(NetworkOutcome::Online(message)) => message,
+        Ok(NetworkOutcome::Offline) => {
+            let message = "似乎不在校园网范围内";
+            error!("{message}", details: format_args!("{reason}"));
+            return Err(anyhow!(message));
+        }
+        Err(error) => {
+            error!("{error}", details: format_args!("{error:#?}\n{reason}"));
+            return Err(error);
+        }
+    };
+    info!("{message}", details: format_args!("{reason}"));
+    Ok(message)
 }
 
 async fn check_with_confirmation(

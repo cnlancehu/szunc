@@ -34,7 +34,7 @@ pub(crate) struct Updates {
 }
 
 impl Updates {
-    pub(super) fn new(runtime: Handle) -> Self {
+    pub(crate) fn new(runtime: Handle) -> Self {
         Self {
             runtime,
             state: watch::channel(Snapshot::default()).0,
@@ -134,7 +134,7 @@ impl Updates {
         self.fail(Phase::Available, error);
     }
 
-    pub(super) fn take_prepared(&self) -> Option<PreparedUpdate> {
+    pub(crate) fn take_prepared(&self) -> Option<PreparedUpdate> {
         self.prepared.lock().unwrap().take()
     }
 

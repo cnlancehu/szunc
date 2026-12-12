@@ -10,32 +10,33 @@ use super::{connection, pages, watch as ui_watch, window};
 use crate::{
     app::{Reconnect, Startup, Storage, WindowIntent, updates::Updates},
     logging::LogUpdate,
+    update::PreparedUpdate,
 };
 
-/// Returns whether the UI accepted a restart for the prepared update.
+/// Hand off a prepared update only after the UI accepted a restart.
 pub(crate) fn run(
     startup: Startup,
     activations: watch::Receiver<WindowIntent>,
     storage: &Storage,
     reconnect: &Reconnect,
     log_updates: mpsc::UnboundedReceiver<LogUpdate>,
-    _runtime: &Runtime,
-    updates: &Updates,
-) -> anyhow::Result<bool> {
+    runtime: &Runtime,
+) -> anyhow::Result<Option<PreparedUpdate>> {
     let (app, tray_available) = window::create()?;
     #[cfg(target_os = "linux")]
-    let _tray = window::register_tray(&app, tray_available.clone(), _runtime);
+    let _tray = window::register_tray(&app, tray_available.clone(), runtime);
     pages::bind(&app, storage);
     #[cfg(any(windows, target_os = "macos"))]
-    let _watchers = connection::SystemWatchers::start(reconnect);
+    let _watchers = reconnect.watch_system_events();
 
     let mut subscriptions = Subscriptions::default();
     let restart = Rc::new(Cell::new(false));
     let restart_requested = restart.clone();
+    let updates = Updates::new(runtime.handle().clone());
     let updater = updates.clone();
     subscriptions
         .tasks
-        .push(pages::bind_update(&app, updates, move || {
+        .push(pages::bind_update(&app, &updates, move || {
             match slint::quit_event_loop() {
                 Ok(()) => restart_requested.set(true),
                 Err(error) => updater.restart_failed(error.into()),
@@ -60,7 +61,11 @@ pub(crate) fn run(
     )?);
 
     slint::run_event_loop_until_quit()?;
-    Ok(restart.get())
+    Ok(if restart.get() {
+        updates.take_prepared()
+    } else {
+        None
+    })
 }
 
 #[derive(Default)]

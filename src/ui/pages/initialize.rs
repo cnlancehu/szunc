@@ -2,7 +2,7 @@ use slint::ComponentHandle;
 
 use super::{navigation, preferences};
 use crate::{
-    app::{SetupInfo, SetupMode, Storage},
+    app::{SetupInfo, Storage},
     logging::error,
     preferences::Config,
     secret::Credentials,
@@ -12,21 +12,13 @@ use crate::{
     },
 };
 
-pub(super) fn bind(
-    app: &App,
-    info: SetupInfo,
-    storage: Storage,
-    mode: SetupMode,
-) {
+pub(super) fn bind(app: &App, info: SetupInfo, storage: Storage) {
     let setup = app.global::<SetupState>();
-    let recovering = mode == SetupMode::Recover;
-    setup.set_recovering(recovering);
+    setup.set_recovering(info.recovering);
     setup.set_storage_directory(
         crate::working_dir().to_string_lossy().as_ref().into(),
     );
-    setup.set_directory_has_other_files(
-        !recovering && info.directory_has_other_files,
-    );
+    setup.set_directory_has_other_files(info.directory_has_other_files);
     setup.set_has_saved_account(info.has_secret);
 
     let weak = app.as_weak();
@@ -57,7 +49,7 @@ pub(super) fn bind(
                 let config = Config::try_from(draft.config)
                     .map_err(|error| error.to_string())?;
                 storage
-                    .initialize(mode, config, credentials, draft.system.into())
+                    .initialize(config, credentials, draft.system.into())
                     .await
             }
             .await;

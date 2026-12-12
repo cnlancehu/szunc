@@ -1,18 +1,46 @@
 mod settings;
+mod setup;
 mod worker;
 
+use std::sync::Arc;
+
 pub(crate) use settings::SaveReport;
+pub(crate) use setup::SetupInfo;
 use tokio::sync::{mpsc, oneshot, watch};
 pub(super) use worker::StorageThread;
 
-use super::setup::{SetupInfo, SetupMode};
 use crate::{
     ipc::PrimaryInstance,
-    preferences::{Config, SystemPreferences, system::SystemChanges},
+    preferences::{Config, SystemPreferences, config, system::SystemChanges},
     secret::Credentials,
 };
 
-pub(super) type Configuration = Result<Option<Config>, String>;
+/// The last committed configuration, shared by startup, the UI and reconnect.
+#[derive(Clone)]
+pub(super) enum Configuration {
+    Missing,
+    Ready(Config),
+    Failed(Arc<config::LoadError>),
+}
+
+impl Configuration {
+    fn load() -> Self {
+        match config::load() {
+            Ok(Some(config)) => Self::Ready(config),
+            Ok(None) => Self::Missing,
+            Err(error) => Self::Failed(Arc::new(error)),
+        }
+    }
+
+    pub(super) fn require(&self) -> Result<Config, String> {
+        match self {
+            Self::Ready(config) => Ok(*config),
+            Self::Missing => Err("请先完成首次设置".into()),
+            Self::Failed(error) => Err(format!("无法打开 config.bin：{error}")),
+        }
+    }
+}
+
 type Reply<T> = oneshot::Sender<Result<T, String>>;
 const WORKER_STOPPED: &str = "存储线程已停止";
 
@@ -26,7 +54,6 @@ enum Command {
     InspectSetup(Reply<SetupInfo>),
     ReadSystemPreferences(Reply<SystemPreferences>),
     Initialize {
-        mode: SetupMode,
         config: Config,
         credentials: Option<Credentials>,
         changes: SystemChanges,
@@ -48,13 +75,17 @@ pub(crate) struct Storage {
 }
 
 impl Storage {
+    pub(super) fn snapshot(&self) -> Configuration {
+        self.configuration.borrow().clone()
+    }
+
     pub(super) fn subscribe_config(&self) -> watch::Receiver<Configuration> {
         self.configuration.clone()
     }
 
     /// Read the last committed app configuration.
     pub(crate) fn config(&self) -> Result<Config, String> {
-        configured(&self.configuration.borrow())
+        self.configuration.borrow().require()
     }
 
     async fn request<T>(
@@ -80,13 +111,11 @@ impl Storage {
 
     pub(crate) async fn initialize(
         &self,
-        mode: SetupMode,
         config: Config,
         credentials: Option<Credentials>,
         changes: SystemChanges,
     ) -> Result<SavedPreferences, String> {
         self.request(move |reply| Command::Initialize {
-            mode,
             config,
             credentials,
             changes,
@@ -115,10 +144,4 @@ impl Storage {
         self.request(move |reply| Command::SaveAccount(credentials, reply))
             .await
     }
-}
-
-fn configured(configuration: &Configuration) -> Result<Config, String> {
-    configuration
-        .clone()?
-        .ok_or_else(|| "请先完成首次设置".into())
 }

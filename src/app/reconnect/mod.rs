@@ -1,4 +1,7 @@
+mod connection;
 mod scheduler;
+#[cfg(any(windows, target_os = "macos"))]
+mod system_events;
 
 use tokio::{
     sync::{mpsc, oneshot, watch},
@@ -33,9 +36,9 @@ struct ManualRequest {
 pub(crate) struct Reconnect {
     manual: mpsc::Sender<ManualRequest>,
     #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
-    pub network_changed: watch::Sender<u64>,
+    network_changed: watch::Sender<u64>,
     #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
-    pub resumed: mpsc::Sender<()>,
+    resumed: mpsc::Sender<()>,
     state: watch::Receiver<ConnectionState>,
 }
 
@@ -90,13 +93,18 @@ impl Reconnect {
 }
 
 pub(super) struct ReconnectTask {
-    stop: oneshot::Sender<()>,
+    automatic: watch::Sender<bool>,
     task: JoinHandle<()>,
 }
 
 impl ReconnectTask {
+    pub(super) fn enable_automatic(&self) {
+        self.automatic.send_replace(true);
+    }
+
     pub(super) async fn finish(self) -> Result<(), JoinError> {
-        let _ = self.stop.send(());
+        // This is the only sender. Closing it stops even an active check.
+        drop(self.automatic);
         self.task.await
     }
 }

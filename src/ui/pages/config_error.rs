@@ -2,14 +2,14 @@ use slint::ComponentHandle;
 
 use super::navigation;
 use crate::{
-    app::{SetupMode, Storage},
+    app::Storage,
     preferences::config::{self, LoadError},
     ui::{App, AppState, ConfigErrorState, Page},
 };
 
-pub(super) fn show(app: &App, error: LoadError, storage: &Storage) {
+pub(super) fn show(app: &App, error: &LoadError, storage: &Storage) {
     let state = app.global::<ConfigErrorState>();
-    let recoverable = matches!(error, LoadError::Invalid(_));
+    let recoverable = error.recoverable();
     state.set_path(config::path().to_string_lossy().as_ref().into());
     state.set_message(error.to_string().into());
     state.set_recoverable(recoverable);
@@ -38,12 +38,7 @@ fn bind_recovery(app: &App, storage: Storage) {
             let Some(app) = weak.upgrade() else { return };
             app.global::<ConfigErrorState>().set_preparing(false);
             match result {
-                Ok(info) => navigation::show_setup(
-                    &app,
-                    info,
-                    storage,
-                    SetupMode::Recover,
-                ),
+                Ok(info) => navigation::show_setup(&app, info, storage),
                 Err(error) => show_error(&app, error),
             }
         }) {

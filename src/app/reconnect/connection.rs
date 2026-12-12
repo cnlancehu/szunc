@@ -1,9 +1,15 @@
-use anyhow::{Context, Result};
-use tokio::sync::Semaphore;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
+use anyhow::{Context, Result};
+use tokio::sync::{Semaphore, watch};
+
+use super::{ConnectionState, ConnectionStatus};
 use crate::{
+    app::storage::Configuration,
     networking::{Status, drcom, probe, srun},
-    preferences::config::DrComConfig,
     secret::{self, Credentials},
 };
 
@@ -14,15 +20,16 @@ pub(super) enum NetworkOutcome {
 }
 
 pub(super) async fn check(
-    drcom_config: DrComConfig,
-    authenticating: impl Fn(),
-    submitting: impl FnOnce(),
+    config: Configuration,
+    state: watch::Sender<ConnectionState>,
+    submitted: Arc<AtomicBool>,
 ) -> Result<NetworkOutcome> {
+    let drcom_config = config.require().map_err(anyhow::Error::msg)?.drcom;
+    let submitting = || submitted.store(true, Ordering::Relaxed);
     let message = match probe::execute(drcom_config.enhanced_security).await {
         Status::Online => return Ok(NetworkOutcome::AlreadyOnline),
         Status::NeedDrComLogin(portal) => {
-            authenticating();
-            let credentials = login_credentials().await?;
+            let credentials = begin_login(&state).await?;
             drcom::login(
                 &portal,
                 &credentials.username,
@@ -35,8 +42,7 @@ pub(super) async fn check(
             "宿舍区认证成功"
         }
         Status::NeedSrunLogin(portal) => {
-            authenticating();
-            let credentials = login_credentials().await?;
+            let credentials = begin_login(&state).await?;
             match srun::login(
                 &portal,
                 &credentials.username,
@@ -54,8 +60,21 @@ pub(super) async fn check(
     Ok(NetworkOutcome::Online(message))
 }
 
-async fn login_credentials() -> Result<Credentials> {
+async fn begin_login(
+    state: &watch::Sender<ConnectionState>,
+) -> Result<Credentials> {
     static CREDENTIAL_READ: Semaphore = Semaphore::const_new(1);
+    state.send_if_modified(|state| {
+        if matches!(
+            state.status,
+            ConnectionStatus::Offline | ConnectionStatus::Unknown
+        ) {
+            state.status = ConnectionStatus::Connecting;
+            true
+        } else {
+            false
+        }
+    });
     let permit = CREDENTIAL_READ
         .acquire()
         .await

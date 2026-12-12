@@ -32,27 +32,13 @@ impl SystemPreferences {
         }
     }
 
-    pub(crate) fn needed_changes(
-        &self,
-        requested: SystemChanges,
-    ) -> SystemChanges {
-        let auto_start = match self.auto_start {
+    pub(crate) fn auto_start_enabled(&self) -> Option<bool> {
+        match self.auto_start {
             AutoStartState::Enabled | AutoStartState::RequiresApproval => {
                 Some(true)
             }
             AutoStartState::Disabled => Some(false),
             AutoStartState::Unavailable | AutoStartState::Unreadable => None,
-        };
-        SystemChanges {
-            auto_start: requested.auto_start.filter(|enabled| {
-                auto_start.is_some_and(|current| current != *enabled)
-            }),
-            captive_portal_disabled: requested.captive_portal_disabled.filter(
-                |disabled| {
-                    self.captive_portal_disabled
-                        .is_some_and(|current| current != *disabled)
-                },
-            ),
         }
     }
 }
@@ -113,27 +99,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn requested_changes_use_the_readable_system_values() {
-        let current = SystemPreferences {
+    fn pending_approval_counts_as_enabled() {
+        let mut current = SystemPreferences {
             auto_start: AutoStartState::RequiresApproval,
             captive_portal_disabled: None,
         };
-        let changes = current.needed_changes(SystemChanges {
-            auto_start: Some(true),
-            captive_portal_disabled: Some(true),
-        });
-        assert_eq!(changes.auto_start, None);
-        assert_eq!(changes.captive_portal_disabled, None);
-
-        let current = SystemPreferences {
-            auto_start: AutoStartState::Disabled,
-            captive_portal_disabled: Some(true),
-        };
-        let changes = current.needed_changes(SystemChanges {
-            auto_start: Some(true),
-            captive_portal_disabled: None,
-        });
-        assert_eq!(changes.auto_start, Some(true));
-        assert_eq!(changes.captive_portal_disabled, None);
+        assert_eq!(current.auto_start_enabled(), Some(true));
+        current.auto_start = AutoStartState::Disabled;
+        assert_eq!(current.auto_start_enabled(), Some(false));
+        current.auto_start = AutoStartState::Unreadable;
+        assert_eq!(current.auto_start_enabled(), None);
     }
 }

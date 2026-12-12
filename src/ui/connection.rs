@@ -1,9 +1,4 @@
-#[cfg(any(windows, target_os = "macos"))]
-mod system_events;
-
 use slint::{ComponentHandle, EventLoopError, JoinHandle};
-#[cfg(any(windows, target_os = "macos"))]
-pub(super) use system_events::SystemWatchers;
 
 use super::{App, AppState, ConnectionStatus, UpdateState, watch};
 use crate::app::{self, Reconnect};

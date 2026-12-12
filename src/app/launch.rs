@@ -49,8 +49,8 @@ fn finish_if_headless(window: &watch::Sender<WindowIntent>) -> bool {
     })
 }
 
-pub(super) enum Instance<P> {
-    Primary(P),
+pub(super) enum Instance {
+    Primary(PrimaryInstance),
     Forwarded(ExitReason),
 }
 
@@ -58,7 +58,7 @@ pub(super) async fn listen_or_forward(
     mode: LaunchMode,
     network: &Reconnect,
     window: &watch::Sender<WindowIntent>,
-) -> Result<Instance<PrimaryInstance>> {
+) -> Result<Instance> {
     let retry_until = Instant::now() + Duration::from_secs(10);
     loop {
         let ipc_network = network.clone();

@@ -141,6 +141,12 @@ pub(crate) enum LoadError {
     Invalid(io::Error),
 }
 
+impl LoadError {
+    pub(crate) fn recoverable(&self) -> bool {
+        matches!(self, Self::Invalid(_))
+    }
+}
+
 pub(crate) fn load() -> Result<Option<Config>, LoadError> {
     load_from(&path())
 }

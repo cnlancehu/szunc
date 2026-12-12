@@ -1,12 +1,8 @@
 mod checks;
 
 use std::{
-    future::{Future, pending, ready},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-    time::Duration,
+    future::{Future, pending},
+    sync::{Arc, atomic::AtomicBool},
 };
 
 use tokio::{
@@ -18,41 +14,128 @@ use tokio::{
 use self::checks::ActiveCheck;
 use super::{
     ConnectionState, ConnectionStatus, ManualReply, ReconnectTask, Scheduler,
+    connection::{self, NetworkOutcome},
 };
 use crate::{
-    app::{
-        connection::{self, NetworkOutcome},
-        storage::Configuration,
-    },
-    networking::probe,
-    preferences::Config,
+    app::storage::Configuration, networking::probe,
+    preferences::config::ReconnectConfig,
 };
 
-const TIMER_TRIGGER: &str = "Triggered by Timer";
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Trigger {
+    Startup,
+    Manual,
+    Network,
+    Resume,
+    Timer,
+}
+
+impl Trigger {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Startup => "Startup check",
+            Self::Manual => "Manually triggered",
+            Self::Network => "Triggered by Network events",
+            Self::Resume => "Triggered by Power events",
+            Self::Timer => "Triggered by Timer",
+        }
+    }
+}
+
+struct Schedule {
+    config: Configuration,
+    automatic: bool,
+    startup_pending: bool,
+    deadline: Option<Instant>,
+}
+
+impl Schedule {
+    fn new(config: Configuration, automatic: bool) -> Self {
+        Self {
+            startup_pending: automatic
+                && matches!(config, Configuration::Ready(_)),
+            config,
+            automatic,
+            deadline: None,
+        }
+    }
+
+    fn settings(&self) -> Option<ReconnectConfig> {
+        match self.config {
+            Configuration::Ready(config) if self.automatic => {
+                Some(config.reconnect)
+            }
+            _ => None,
+        }
+    }
+
+    fn update(&mut self, config: Configuration) {
+        let previous = self.settings();
+        self.config = config;
+        let current = self.settings();
+        self.startup_pending =
+            current.is_some() && (previous.is_none() || self.startup_pending);
+        if previous.map(|s| s.interval) != current.map(|s| s.interval) {
+            self.rearm();
+        }
+    }
+
+    fn set_automatic(&mut self, enabled: bool) {
+        if self.automatic != enabled {
+            // A promoted execute request already serves as the startup check.
+            self.automatic = enabled;
+            self.rearm();
+        }
+    }
+
+    fn rearm(&mut self) {
+        self.deadline = self
+            .settings()
+            .and_then(|s| s.interval.duration())
+            .map(|interval| Instant::now() + interval);
+    }
+
+    async fn next_trigger(&self) -> Trigger {
+        if self.startup_pending {
+            return Trigger::Startup;
+        }
+        match self.deadline {
+            Some(deadline) => {
+                sleep_until(deadline).await;
+                Trigger::Timer
+            }
+            None => pending().await,
+        }
+    }
+
+    fn begin_check(&mut self) -> Configuration {
+        self.startup_pending = false;
+        self.deadline = None;
+        self.config.clone()
+    }
+}
 
 impl Scheduler {
     pub(in crate::app) fn start(
         self,
         runtime: &Runtime,
         config: watch::Receiver<Configuration>,
-        automatic: watch::Receiver<bool>,
+        automatic: bool,
     ) -> ReconnectTask {
-        let (stop, stopping) = oneshot::channel();
+        let (automatic, mode) = watch::channel(automatic);
         let task = runtime.spawn(self.run(
             config,
-            automatic,
-            stopping,
-            check,
+            mode,
+            connection::check,
             probe::confirm_online,
         ));
-        ReconnectTask { stop, task }
+        ReconnectTask { task, automatic }
     }
 
     async fn run<F, V>(
         mut self,
         mut configurations: watch::Receiver<Configuration>,
         mut automatic_mode: watch::Receiver<bool>,
-        mut stopping: oneshot::Receiver<()>,
         probe: impl Fn(
             Configuration,
             watch::Sender<ConnectionState>,
@@ -63,152 +146,83 @@ impl Scheduler {
         F: Future<Output = anyhow::Result<NetworkOutcome>> + Send + 'static,
         V: Future<Output = bool> + Send + 'static,
     {
-        let mut automatic = *automatic_mode.borrow_and_update();
-        let mut config = configurations.borrow_and_update().clone();
-        let mut interval = reconnect_interval(&config, automatic);
-        let mut startup_pending = automatic && configured(&config).is_some();
-        let mut deadline = None;
+        let mut schedule = Schedule::new(
+            configurations.borrow_and_update().clone(),
+            *automatic_mode.borrow_and_update(),
+        );
         let mut check = ActiveCheck::default();
         let mut network_generation = 0;
 
         loop {
-            let saved = configured(&config).filter(|_| automatic);
-            let watch_network =
-                saved.is_some_and(|config| config.reconnect.network_events);
-            let watch_power =
-                saved.is_some_and(|config| config.reconnect.power_events);
+            let settings = schedule.settings();
+            let idle = check.is_idle();
             let trigger = tokio::select! {
                 biased;
-                _ = &mut stopping => break,
-                enabled = automatic_mode.changed(), if !automatic => {
-                    if enabled.is_err() { break; }
-                    automatic = *automatic_mode.borrow_and_update();
-                    if !automatic { continue; }
-                    interval = reconnect_interval(&config, true);
-                    if check.is_idle() { deadline = next_deadline(interval); }
+                change = automatic_mode.changed() => {
+                    if change.is_err() { break; }
+                    schedule.set_automatic(*automatic_mode.borrow_and_update());
                     continue;
                 }
                 change = configurations.changed() => {
                     if change.is_err() { break; }
-                    let next = configurations.borrow_and_update().clone();
-                    startup_pending |= automatic && configured(&config).is_none() && configured(&next).is_some();
-                    let next_interval = reconnect_interval(&next, automatic);
-                    if next_interval != interval && check.is_idle() {
-                        deadline = next_deadline(next_interval);
-                    }
-                    interval = next_interval;
-                    config = next;
+                    schedule.update(configurations.borrow_and_update().clone());
                     continue;
                 }
                 Ok(()) = self.network_changed.changed() => {
                     let generation = *self.network_changed.borrow_and_update();
                     let switched = generation != network_generation;
                     network_generation = generation;
-                    if !watch_network && (!switched || check.is_idle()) { continue; }
-                    if switched {
-                        // A manual request also follows the current path if automatic checks are disabled.
-                        check.cancel().await;
-                        self.state.send_replace(ConnectionState { checking: true, status: ConnectionStatus::Connecting });
+                    let enabled = settings.is_some_and(|s| s.network_events);
+                    let follow_active = switched && !idle;
+                    if !enabled && !follow_active {
+                        continue;
                     }
-                    "Triggered by Network events"
+                    if switched {
+                        // Manual requests follow a new path even in execute mode.
+                        check.cancel().await;
+                        self.state.send_replace(ConnectionState {
+                            checking: true,
+                            status: ConnectionStatus::Connecting,
+                        });
+                    }
+                    Trigger::Network
                 }
-                _ = check.complete(&self.state), if !check.is_idle() => {
-                    deadline = next_deadline(interval);
+                _ = check.complete(&self.state), if !idle => {
+                    schedule.rearm();
                     continue;
                 }
                 request = self.manual.recv() => {
-                    let Some(request) = request else { break; };
+                    let Some(request) = request else { break };
                     if request.reply.as_ref().is_some_and(oneshot::Sender::is_closed) {
                         continue;
                     }
                     check.add_manual(request.reply);
-                    "Manually triggered"
+                    Trigger::Manual
                 }
-                _ = ready(()), if startup_pending => "Startup check",
                 Some(()) = self.resumed.recv() => {
-                    if !watch_power { continue; }
-                    "Triggered by Power events"
+                    if !settings.is_some_and(|s| s.power_events) { continue; }
+                    Trigger::Resume
                 }
-                _ = wait_for_tick(deadline) => TIMER_TRIGGER,
+                trigger = schedule.next_trigger(), if idle => trigger,
             };
 
-            startup_pending = false;
-            deadline = None;
-            if check.is_idle() {
-                let network = self.network_changed.clone();
-                let confirmation = confirm_online();
-                check.start(
-                    trigger,
-                    |submitted| {
-                        probe(config.clone(), self.state.clone(), submitted)
-                    },
-                    async move {
-                        let same_network =
-                            *network.borrow() == network_generation;
-                        same_network && confirmation.await
-                    },
-                    &self.state,
-                );
+            if !check.is_idle() {
+                continue;
             }
+            let config = schedule.begin_check();
+            let network = self.network_changed.clone();
+            let confirmation = confirm_online();
+            check.start(
+                trigger,
+                |submitted| probe(config, self.state.clone(), submitted),
+                async move {
+                    let same_network = *network.borrow() == network_generation;
+                    same_network && confirmation.await
+                },
+                &self.state,
+            );
         }
         check.cancel().await;
-    }
-}
-
-fn configured(config: &Configuration) -> Option<&Config> {
-    config.as_ref().ok().and_then(Option::as_ref)
-}
-
-fn reconnect_interval(
-    config: &Configuration,
-    automatic: bool,
-) -> Option<Duration> {
-    if !automatic {
-        return None;
-    }
-    configured(config)?.reconnect.interval.duration()
-}
-
-fn next_deadline(interval: Option<Duration>) -> Option<Instant> {
-    interval.map(|interval| Instant::now() + interval)
-}
-
-async fn wait_for_tick(deadline: Option<Instant>) {
-    match deadline {
-        Some(deadline) => sleep_until(deadline).await,
-        None => pending().await,
-    }
-}
-
-async fn check(
-    config: Configuration,
-    state: watch::Sender<ConnectionState>,
-    submitted: Arc<AtomicBool>,
-) -> anyhow::Result<NetworkOutcome> {
-    match config {
-        Ok(Some(config)) => {
-            connection::check(
-                config.drcom,
-                || {
-                    state.send_if_modified(|state| {
-                        if matches!(
-                            state.status,
-                            ConnectionStatus::Offline
-                                | ConnectionStatus::Unknown
-                        ) {
-                            state.status = ConnectionStatus::Connecting;
-                            true
-                        } else {
-                            false
-                        }
-                    });
-                },
-                || submitted.store(true, Ordering::Relaxed),
-            )
-            .await
-        }
-        Ok(None) => Err(anyhow::anyhow!("请先完成首次设置")),
-        Err(error) => Err(anyhow::Error::msg(error)),
     }
 }
 

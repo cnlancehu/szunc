@@ -1,3 +1,5 @@
+use std::{sync::atomic::Ordering, time::Duration};
+
 use tokio::{
     sync::mpsc,
     task::JoinHandle,
@@ -10,7 +12,10 @@ use super::{
 };
 use crate::{
     app::Reconnect,
-    preferences::config::{ReconnectConfig, ReconnectInterval},
+    preferences::{
+        Config,
+        config::{ReconnectConfig, ReconnectInterval},
+    },
 };
 
 type PendingProbe = oneshot::Sender<anyhow::Result<NetworkOutcome>>;
@@ -26,13 +31,11 @@ fn config_with_interval(seconds: i32) -> Config {
 }
 
 struct Harness {
-    automatic: watch::Sender<bool>,
     probes: mpsc::UnboundedReceiver<(PendingProbe, Arc<AtomicBool>)>,
     confirmations: mpsc::UnboundedReceiver<oneshot::Sender<bool>>,
     configurations: watch::Sender<Configuration>,
     reconnect: Reconnect,
-    stop: oneshot::Sender<()>,
-    task: JoinHandle<()>,
+    task: ReconnectTask,
 }
 
 impl Harness {
@@ -41,16 +44,18 @@ impl Harness {
     }
 
     fn with_mode(config: Config, automatic: bool) -> Self {
+        Self::with_config(Configuration::Ready(config), automatic)
+    }
+
+    fn with_config(initial: Configuration, automatic: bool) -> Self {
         let (automatic, mode) = watch::channel(automatic);
         let (reconnect, scheduler) = Reconnect::channel();
-        let (configurations, config) = watch::channel(Ok(Some(config)));
-        let (stop, stopping) = oneshot::channel();
+        let (configurations, config) = watch::channel(initial);
         let (started, probes) = mpsc::unbounded_channel();
         let (confirm, confirmations) = mpsc::unbounded_channel();
         let task = tokio::spawn(scheduler.run(
             config,
             mode,
-            stopping,
             move |_, _, submitted| {
                 let (reply, result) = oneshot::channel();
                 assert!(started.send((reply, submitted)).is_ok());
@@ -66,13 +71,11 @@ impl Harness {
             },
         ));
         Self {
-            automatic,
             probes,
             confirmations,
             configurations,
             reconnect,
-            stop,
-            task,
+            task: ReconnectTask { automatic, task },
         }
     }
 
@@ -109,9 +112,62 @@ impl Harness {
     }
 
     async fn finish(self) {
-        self.stop.send(()).unwrap();
-        self.task.await.unwrap();
+        self.task.finish().await.unwrap();
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn setup_during_a_manual_request_still_checks_the_saved_config() {
+    let mut harness = Harness::with_config(Configuration::Missing, true);
+    let manual = harness.execute();
+    let before_setup = harness.next_probe().await;
+    let _ = harness
+        .configurations
+        .send_replace(Configuration::Ready(config_with_interval(0)));
+    tokio::task::yield_now().await;
+    assert!(
+        before_setup
+            .send(Err(anyhow::anyhow!("请先完成首次设置")))
+            .is_ok()
+    );
+    assert_eq!(manual.await.unwrap().unwrap_err(), "请先完成首次设置");
+
+    let startup = harness.next_probe().await;
+    assert!(startup.send(Ok(NetworkOutcome::AlreadyOnline)).is_ok());
+    assert_eq!(harness.idle().await, ConnectionStatus::Online);
+    harness.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn shutdown_cancels_the_probe_and_releases_manual_callers() {
+    let mut harness = Harness::with_mode(Config::default(), false);
+    let manual = harness.execute();
+    let pending = harness.next_probe().await;
+    harness.finish().await;
+    assert!(pending.is_closed());
+    assert_eq!(
+        manual.await.unwrap().unwrap_err(),
+        crate::app::reconnect::STOPPED
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn unrelated_edits_do_not_postpone_the_timer() {
+    let mut config = config_with_interval(60);
+    let mut harness = Harness::start(config);
+    let first = harness.next_probe().await;
+    assert!(first.send(Ok(NetworkOutcome::AlreadyOnline)).is_ok());
+    harness.idle().await;
+    let completed = Instant::now();
+
+    advance(Duration::from_secs(55)).await;
+    config.reconnect.power_events = false;
+    harness
+        .configurations
+        .send_replace(Configuration::Ready(config));
+    let _periodic = harness.next_probe().await;
+    assert_eq!(completed.elapsed(), Duration::from_secs(60));
+    harness.finish().await;
 }
 
 #[tokio::test(start_paused = true)]
@@ -131,7 +187,9 @@ async fn periodic_delay_starts_after_completion_and_uses_saved_interval() {
     assert_eq!(completed.elapsed(), Duration::from_secs(60));
 
     config.reconnect.interval = 10.try_into().unwrap();
-    let _ = harness.configurations.send_replace(Ok(Some(config)));
+    let _ = harness
+        .configurations
+        .send_replace(Configuration::Ready(config));
     assert!(second.send(Ok(NetworkOutcome::AlreadyOnline)).is_ok());
     assert_eq!(harness.idle().await, ConnectionStatus::Online);
     let completed = Instant::now();
@@ -145,7 +203,9 @@ async fn periodic_delay_starts_after_completion_and_uses_saved_interval() {
     harness.idle().await;
 
     config.reconnect.interval = ReconnectInterval::DISABLED;
-    let _ = harness.configurations.send_replace(Ok(Some(config)));
+    let _ = harness
+        .configurations
+        .send_replace(Configuration::Ready(config));
     tokio::task::yield_now().await;
     advance(Duration::from_secs(120)).await;
     assert!(harness.probes.try_recv().is_err());
@@ -184,7 +244,7 @@ async fn promoted_execute_keeps_its_check_and_enables_periodic_probes() {
     let network = harness.reconnect.clone();
     let manual = tokio::spawn(async move { network.execute().await });
     let original = harness.next_probe().await;
-    harness.automatic.send_replace(true);
+    harness.task.enable_automatic();
     tokio::task::yield_now().await;
     assert!(harness.probes.try_recv().is_err());
     original
@@ -368,7 +428,9 @@ async fn system_events_follow_saved_settings_and_manual_requests_bypass_them() {
     harness.idle().await;
 
     config.reconnect.network_events = true;
-    let _ = harness.configurations.send_replace(Ok(Some(config)));
+    let _ = harness
+        .configurations
+        .send_replace(Configuration::Ready(config));
     harness
         .reconnect
         .network_changed
@@ -378,7 +440,9 @@ async fn system_events_follow_saved_settings_and_manual_requests_bypass_them() {
     assert_eq!(harness.idle().await, ConnectionStatus::Online);
 
     config.reconnect.power_events = true;
-    let _ = harness.configurations.send_replace(Ok(Some(config)));
+    let _ = harness
+        .configurations
+        .send_replace(Configuration::Ready(config));
     harness.reconnect.resumed.try_send(()).unwrap();
     let resumed = harness.next_probe().await;
     assert!(resumed.send(Ok(NetworkOutcome::AlreadyOnline)).is_ok());
