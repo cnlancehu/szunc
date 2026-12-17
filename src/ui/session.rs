@@ -1,15 +1,12 @@
 use std::{cell::Cell, rc::Rc};
 
 use slint::ComponentHandle;
-use tokio::{
-    runtime::Runtime,
-    sync::{mpsc, watch},
-};
+use tokio::{runtime::Runtime, sync::watch};
 
 use super::{connection, pages, watch as ui_watch, window};
 use crate::{
     app::{Reconnect, Startup, Storage, WindowIntent, updates::Updates},
-    logging::LogUpdate,
+    logging::LogUpdates,
     update::PreparedUpdate,
 };
 
@@ -19,7 +16,7 @@ pub(crate) fn run(
     activations: watch::Receiver<WindowIntent>,
     storage: &Storage,
     reconnect: &Reconnect,
-    log_updates: mpsc::UnboundedReceiver<LogUpdate>,
+    log_updates: LogUpdates,
     runtime: &Runtime,
 ) -> anyhow::Result<Option<PreparedUpdate>> {
     let (app, tray_available) = window::create()?;

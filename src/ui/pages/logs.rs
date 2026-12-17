@@ -1,16 +1,15 @@
 use std::rc::Rc;
 
 use slint::{ComponentHandle, Model, VecModel};
-use tokio::sync::mpsc;
 
 use crate::{
-    logging::{LogUpdate, MAX_LOGS},
+    logging::{LogUpdate, LogUpdates, MAX_LOGS},
     ui::{App, LogViewModel},
 };
 
 pub(in crate::ui) fn bind(
     app: &App,
-    mut updates: mpsc::UnboundedReceiver<LogUpdate>,
+    mut updates: LogUpdates,
 ) -> Result<slint::JoinHandle<()>, slint::EventLoopError> {
     let model = Rc::new(VecModel::default());
     app.global::<LogViewModel>()
@@ -19,11 +18,13 @@ pub(in crate::ui) fn bind(
         while let Some(update) = updates.recv().await {
             match update {
                 LogUpdate::History(entries) => model.set_vec(entries),
-                LogUpdate::Entry(entry) => {
-                    if model.row_count() == MAX_LOGS {
-                        model.remove(MAX_LOGS - 1);
+                LogUpdate::Append(entries) => {
+                    for entry in entries {
+                        if model.row_count() == MAX_LOGS {
+                            model.remove(MAX_LOGS - 1);
+                        }
+                        model.insert(0, entry);
                     }
-                    model.insert(0, entry);
                 }
             }
         }

@@ -14,7 +14,7 @@ pub(crate) use reconnect::{ConnectionStatus, Reconnect};
 pub(crate) use storage::{SaveReport, SetupInfo, Storage};
 use tokio::{
     runtime::{Builder, Runtime},
-    sync::{mpsc, watch},
+    sync::watch,
     task::JoinHandle,
 };
 
@@ -27,7 +27,7 @@ use crate::{
     ExitReason,
     cli::LaunchMode,
     ipc::PrimaryInstance,
-    logging::{LogUpdate, error},
+    logging::{LogUpdates, error},
     preferences::{Config, config},
     ui,
     update::PreparedUpdate,
@@ -113,7 +113,7 @@ impl App {
         &self,
         hidden: bool,
         activations: watch::Receiver<WindowIntent>,
-        log_updates: mpsc::UnboundedReceiver<LogUpdate>,
+        log_updates: LogUpdates,
     ) -> Result<Option<PreparedUpdate>> {
         self.reconnect.enable_automatic();
         let storage = &self.storage.handle;

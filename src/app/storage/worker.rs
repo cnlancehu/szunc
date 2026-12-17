@@ -5,7 +5,7 @@ use tokio::sync::{mpsc, watch};
 use super::{Command, Configuration, Storage, settings, setup};
 use crate::{
     ipc::PrimaryInstance,
-    logging::{LogState, LogUpdate, LogWriter},
+    logging::{LogState, LogUpdates, LogWriter},
     preferences::SystemPreferences,
 };
 
@@ -17,8 +17,7 @@ pub(in crate::app) struct StorageThread {
 }
 
 impl StorageThread {
-    pub(in crate::app) fn start()
-    -> io::Result<(Self, mpsc::UnboundedReceiver<LogUpdate>)> {
+    pub(in crate::app) fn start() -> io::Result<(Self, LogUpdates)> {
         let initial = Configuration::load();
         let (logs, updates) = LogState::new();
         let writer =

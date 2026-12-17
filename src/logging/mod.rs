@@ -1,7 +1,7 @@
 use std::{collections::VecDeque, fmt, io, path::PathBuf};
 
 use time::OffsetDateTime;
-use tokio::sync::mpsc;
+use tokio::sync::watch;
 
 use crate::GIT_REV;
 pub use crate::ui::{LogEntry, LogLevel};
@@ -67,27 +67,72 @@ pub(crate) use warning as warn;
 
 pub(crate) enum LogUpdate {
     History(Vec<LogEntry>),
-    Entry(LogEntry),
+    Append(Vec<LogEntry>),
+}
+
+#[derive(Clone, Copy, Default)]
+struct LogCursor {
+    appended: u64,
+    epoch: u64,
+}
+
+#[derive(Default)]
+struct LogHistory {
+    entries: VecDeque<LogEntry>,
+    cursor: LogCursor,
+}
+
+pub(crate) struct LogUpdates {
+    receiver: watch::Receiver<LogHistory>,
+    cursor: LogCursor,
+}
+
+impl LogUpdates {
+    pub(crate) async fn recv(&mut self) -> Option<LogUpdate> {
+        self.receiver.changed().await.ok()?;
+        Some(self.take_update())
+    }
+
+    fn take_update(&mut self) -> LogUpdate {
+        // Read and mark the same version seen, even when the writer publishes
+        // again between changed() and this snapshot.
+        let history = self.receiver.borrow_and_update();
+        let added = history.cursor.appended.wrapping_sub(self.cursor.appended);
+        let update = if history.cursor.epoch != self.cursor.epoch
+            || added >= MAX_LOGS as u64
+        {
+            LogUpdate::History(history.entries.iter().rev().cloned().collect())
+        } else {
+            let first = history.entries.len() - added as usize;
+            let entries = history.entries.iter().skip(first).cloned().collect();
+            LogUpdate::Append(entries)
+        };
+        self.cursor = history.cursor;
+        update
+    }
 }
 
 pub(crate) struct LogState {
-    entries: VecDeque<LogEntry>,
     journal: Option<file::Journal>,
     pending: usize,
-    updates: mpsc::UnboundedSender<LogUpdate>,
+    // The one history belongs to the writer. watch stores only its latest
+    // version, so a stalled UI never builds up a queue of log messages.
+    updates: watch::Sender<LogHistory>,
 }
 
 impl LogState {
-    pub(crate) fn new() -> (Self, mpsc::UnboundedReceiver<LogUpdate>) {
-        let (updates, receiver) = mpsc::unbounded_channel();
+    pub(crate) fn new() -> (Self, LogUpdates) {
+        let (updates, receiver) = watch::channel(LogHistory::default());
         (
             Self {
-                entries: VecDeque::new(),
                 journal: None,
                 pending: 0,
                 updates,
             },
-            receiver,
+            LogUpdates {
+                receiver,
+                cursor: LogCursor::default(),
+            },
         )
     }
 
@@ -95,12 +140,14 @@ impl LogState {
         #[cfg(debug_assertions)]
         print(&entry);
 
-        if self.entries.len() == MAX_LOGS {
-            self.entries.pop_front();
-        }
-        self.entries.push_back(entry.clone());
-        let _ = self.updates.send(LogUpdate::Entry(entry));
-        self.pending = (self.pending + 1).min(self.entries.len());
+        self.updates.send_modify(|history| {
+            if history.entries.len() == MAX_LOGS {
+                history.entries.pop_front();
+            }
+            history.entries.push_back(entry);
+            history.cursor.appended = history.cursor.appended.wrapping_add(1);
+            self.pending = (self.pending + 1).min(history.entries.len());
+        });
         if let Err(error) = self.flush() {
             crate::lprintln!("无法写入日志\n{error:#?}");
         }
@@ -116,19 +163,21 @@ impl LogState {
 
     fn load_history(&mut self, path: PathBuf) -> io::Result<()> {
         let (journal, mut merged) = file::Journal::open(&path)?;
-        merged.append(&mut self.entries);
-        merged.drain(..merged.len().saturating_sub(MAX_LOGS));
-
         self.journal = Some(journal);
-        self.entries = merged;
-        let history = self.entries.iter().rev().cloned().collect();
-        let _ = self.updates.send(LogUpdate::History(history));
+        self.updates.send_modify(move |history| {
+            merged.append(&mut history.entries);
+            merged.drain(..merged.len().saturating_sub(MAX_LOGS));
+            history.entries = merged;
+            history.cursor.epoch = history.cursor.epoch.wrapping_add(1);
+        });
         Ok(())
     }
 
     pub(crate) fn flush(&mut self) -> io::Result<()> {
         if let Some(journal) = &mut self.journal {
-            journal.flush(&self.entries, &mut self.pending)?;
+            // This is a shared read guard; Slint can still take its own
+            // snapshot while the writer is doing disk I/O.
+            journal.flush(&self.updates.borrow().entries, &mut self.pending)?;
         }
         Ok(())
     }
@@ -201,6 +250,86 @@ pub(crate) fn print(entry: &LogEntry) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn log_line(line: i32) -> LogEntry {
+        LogEntry {
+            line,
+            ..Default::default()
+        }
+    }
+
+    fn lines(entries: Vec<LogEntry>) -> Vec<i32> {
+        entries.into_iter().map(|entry| entry.line).collect()
+    }
+
+    #[tokio::test]
+    async fn coalesces_delayed_ui_and_delivers_final_batch_before_close() {
+        let (mut state, mut updates) = LogState::new();
+        for line in 1..=500 {
+            state.push(log_line(line));
+        }
+        let Some(LogUpdate::History(entries)) = updates.recv().await else {
+            panic!("expected a full snapshot after the burst");
+        };
+        assert_eq!(lines(entries), (401..=500).rev().collect::<Vec<_>>());
+        assert!(!updates.receiver.has_changed().unwrap());
+
+        state.push(log_line(501));
+        state.push(log_line(502));
+        drop(state);
+        let Some(LogUpdate::Append(entries)) = updates.recv().await else {
+            panic!("expected unread entries to be delivered before disconnect");
+        };
+        assert_eq!(lines(entries), [501, 502]);
+        assert!(updates.recv().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn updates_between_wakeup_and_snapshot_are_only_delivered_once() {
+        let (mut state, mut updates) = LogState::new();
+        state.push(log_line(1));
+        updates.receiver.changed().await.unwrap();
+        state.push(log_line(2));
+        let LogUpdate::Append(entries) = updates.take_update() else {
+            panic!("expected the two writes in one incremental batch");
+        };
+        assert_eq!(lines(entries), [1, 2]);
+        assert!(!updates.receiver.has_changed().unwrap());
+
+        // New writes during model updates still trigger another wakeup.
+        state.push(log_line(3));
+        let Some(LogUpdate::Append(entries)) = updates.recv().await else {
+            panic!("expected the next incremental batch");
+        };
+        assert_eq!(lines(entries), [3]);
+    }
+
+    #[tokio::test]
+    async fn restoring_disk_history_merges_in_memory_startup_entries() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("log.bin");
+        let (mut journal, _) = file::Journal::open(&path).unwrap();
+        let on_disk = VecDeque::from([log_line(1), log_line(2)]);
+        journal.flush(&on_disk, &mut 2).unwrap();
+        drop(journal);
+
+        let (mut state, mut updates) = LogState::new();
+        state.push(log_line(3));
+        let Some(LogUpdate::Append(entries)) = updates.recv().await else {
+            panic!("expected the live startup log before restoration");
+        };
+        assert_eq!(lines(entries), [3]);
+        state.load_history(path.clone()).unwrap();
+        state.flush().unwrap();
+        state.push(log_line(4));
+        let Some(LogUpdate::History(entries)) = updates.recv().await else {
+            panic!("expected restored history to reset the model once");
+        };
+        assert_eq!(lines(entries), [4, 3, 2, 1]);
+        assert!(!updates.receiver.has_changed().unwrap());
+        let (_, restored) = file::Journal::open(&path).unwrap();
+        assert_eq!(lines(restored.into()), [1, 2, 3, 4]);
+    }
 
     #[test]
     fn appends_and_recovers_a_partial_tail() {
