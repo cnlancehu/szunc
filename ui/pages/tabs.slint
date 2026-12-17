@@ -35,7 +35,7 @@ component PageTab inherits LButton {
     changed active-selection => { root.focus-when-selected(); }
 }
 
-export component TabBar inherits FocusScope {
+export component TabBar inherits Rectangle {
     in property <bool> active;
     in property <[TabItem]> tabs;
     in-out property <int> current;
@@ -44,20 +44,6 @@ export component TabBar inherits FocusScope {
 
     height: 39px;
     accessible-role: tab-list;
-    focus-on-click: false;
-    focus-on-tab-navigation: false;
-
-    capture-key-pressed(event) => {
-        if !root.active || root.tabs.length == 0
-            || (event.text != Key.LeftArrow && event.text != Key.RightArrow) {
-            return reject;
-        }
-        if !event.repeat {
-            let step = event.text == Key.RightArrow ? 1 : root.tabs.length - 1;
-            root.current = mod(root.current + step, root.tabs.length);
-        }
-        return accept;
-    }
 
     for tab[i] in root.tabs: PageTab {
         x: i * root.tab-step;

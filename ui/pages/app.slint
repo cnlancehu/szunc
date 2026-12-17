@@ -31,7 +31,7 @@ component TabPane inherits PagePane {
     }
 }
 
-export component AppPages inherits VerticalLayout {
+export component AppPages inherits FocusScope {
     in property <bool> active;
     private property <int> current: 0;
     init => {
@@ -43,29 +43,49 @@ export component AppPages inherits VerticalLayout {
         { id: TabId.Logs, label: "日志", icon: IconSet.ScrollText },
         { id: TabId.About, label: "关于", icon: IconSet.Info },
     ];
-    spacing: 18px;
+    focus-on-click: false;
+    focus-on-tab-navigation: false;
 
-    TabBar {
-        active: root.active;
-        current <=> root.current;
-        tabs: root.tabs;
+    // Fallback only: let the focused control handle the arrows first.
+    key-pressed(event) => {
+        if !root.active || root.tabs.length < 2
+            || event.modifiers.shift || event.modifiers.control
+            || event.modifiers.alt || event.modifiers.meta
+            || (event.text != Key.LeftArrow && event.text != Key.RightArrow) {
+            return reject;
+        }
+        if !event.repeat {
+            let step = event.text == Key.RightArrow ? 1 : root.tabs.length - 1;
+            root.current = mod(root.current + step, root.tabs.length);
+        }
+        return accept;
     }
 
-    Rectangle {
-        vertical-stretch: 1;
-        accessible-role: tab-panel;
+    VerticalLayout {
+        spacing: 18px;
 
-        for tab[i] in root.tabs: pane := TabPane {
-            index: i;
-            current: root.current;
+        TabBar {
+            active: root.active;
+            current <=> root.current;
+            tabs: root.tabs;
+        }
 
-            if tab.id == TabId.Overview: MainPage { }
-            if tab.id == TabId.Settings: SettingsPage {
-                active: root.active && pane.ready;
-            }
-            if tab.id == TabId.Logs: LogsPage { }
-            if tab.id == TabId.About: AboutPage {
-                active: root.active && pane.ready;
+        Rectangle {
+            vertical-stretch: 1;
+            accessible-role: tab-panel;
+
+            for tab[i] in root.tabs: pane := TabPane {
+                index: i;
+                current: root.current;
+
+                if tab.id == TabId.Overview: MainPage { }
+                if tab.id == TabId.Settings: SettingsPage {
+                    active: root.active && pane.ready;
+                }
+                if tab.id == TabId.Logs: LogsPage { }
+                if tab.id == TabId.About: AboutPage {
+                    active: root.active && pane.ready;
+                }
             }
         }
     }
