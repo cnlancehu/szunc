@@ -13,8 +13,7 @@ export struct TabItem {
 
 component PageTab inherits LButton {
     in property <bool> selected;
-    in property <bool> bar-active;
-    private property <bool> active-selection: root.selected && root.bar-active;
+    private property <bool> active-selection: root.selected && root.input-enabled;
     accessible-role: tab;
     accessible-item-selected: root.selected;
     tab-stop: root.active-selection;
@@ -36,7 +35,7 @@ component PageTab inherits LButton {
 }
 
 export component TabBar inherits Rectangle {
-    in property <bool> active;
+    in property <bool> input-enabled;
     in property <[TabItem]> tabs;
     in-out property <int> current;
     private property <length> tab-width: 88px;
@@ -52,10 +51,8 @@ export component TabBar inherits Rectangle {
         text: tab.label;
         icon: tab.icon;
         selected: root.current == i;
-        bar-active: root.active;
-        clicked => {
-            if root.active { root.current = i; }
-        }
+        input-enabled: root.input-enabled;
+        clicked => { root.current = i; }
     }
 
     Rectangle {

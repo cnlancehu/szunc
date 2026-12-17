@@ -14,7 +14,7 @@ import { FontWeight, Palette, Size } from "@ui/style.slint";
 import { UpdateState, UpdateStatus } from "state.slint";
 
 export component UpdatePanel inherits VerticalLayout {
-    in property <bool> active;
+    in property <bool> input-enabled;
     callback open-release(string);
     private property <UpdateStatus> status: UpdateState.status;
     private property <bool> can-check: root.status == UpdateStatus.Idle
@@ -133,7 +133,7 @@ export component UpdatePanel inherits VerticalLayout {
             height: Size.control-sm;
             font-size: Size.text-hs;
             primary-color: Palette.action;
-            enabled: root.active;
+            input-enabled: root.input-enabled;
             clicked => { UpdateState.install(); }
         }
 
@@ -147,7 +147,7 @@ export component UpdatePanel inherits VerticalLayout {
             background-color: transparent;
             background-color-hovered: Palette.panel-inset;
             focus-color: Palette.focus;
-            enabled: root.active;
+            input-enabled: root.input-enabled;
             clicked => { root.open-release(root.release-page); }
         }
 
@@ -161,7 +161,7 @@ export component UpdatePanel inherits VerticalLayout {
             background-color: transparent;
             background-color-hovered: Palette.panel-inset;
             focus-color: Palette.focus;
-            enabled: root.active;
+            input-enabled: root.input-enabled;
             clicked => { UpdateState.check(); }
         }
     }

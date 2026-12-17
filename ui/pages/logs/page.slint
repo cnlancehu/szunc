@@ -11,10 +11,12 @@ import { Palette, Size, Transition } from "@ui/style.slint";
 
 component LogRow inherits VerticalLayout {
     in property <LogEntry> entry;
+    in property <bool> input-enabled: true;
     private property <bool> expanded;
     accessible-role: list-item;
 
     LButtonBase {
+        input-enabled: root.input-enabled;
         height: max(36px, line.preferred-height + 8px);
         radius: Size.radius-sm;
         border-width: 0px;
@@ -109,6 +111,7 @@ export component LogsPage inherits LVerticalScrollView {
 
     for entry in LogViewModel.entries: LogRow {
         entry: entry;
+        input-enabled: root.input-enabled;
     }
     if LogViewModel.entries.length == 0: LText {
         text: "暂无日志";

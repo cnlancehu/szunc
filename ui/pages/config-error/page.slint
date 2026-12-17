@@ -11,8 +11,6 @@ import { FontWeight, Palette, Size } from "@ui/style.slint";
 import { ConfigErrorState } from "state.slint";
 
 export component ConfigErrorPage inherits LVerticalScrollView {
-    in property <bool> active;
-
     spacing: Size.spacing-lg;
     content-padding-right: Size.spacing-lg;
 
@@ -65,7 +63,8 @@ export component ConfigErrorPage inherits LVerticalScrollView {
             icon: IconSet.Settings;
             primary-color: Palette.action;
             radius: Size.radius-sm;
-            enabled: !ConfigErrorState.preparing && active;
+            enabled: !ConfigErrorState.preparing;
+            input-enabled: root.input-enabled;
             clicked => { ConfigErrorState.reconfigure(); }
         }
     }

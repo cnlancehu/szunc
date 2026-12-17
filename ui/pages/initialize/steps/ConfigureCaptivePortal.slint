@@ -11,7 +11,8 @@ export component ConfigureCaptivePortal inherits StepPane {
     forward-focus: popup;
 
     popup := CaptivePortalOption {
-        enabled: root.interactive;
+        enabled: root.enabled;
+        input-enabled: root.interactive;
     }
 
     LText {

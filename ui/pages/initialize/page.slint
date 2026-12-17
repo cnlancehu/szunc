@@ -18,7 +18,7 @@ import { ConfigureAutoStart } from "steps/ConfigureAutoStart.slint";
 import { ConfigureCaptivePortal } from "steps/ConfigureCaptivePortal.slint";
 
 export component InitializePage inherits VerticalLayout {
-    in property <bool> active;
+    in property <bool> input-enabled;
     private property <int> step-index: 0;
     private property <int> step-count: captive-portal.next-index;
     private property <ConfigDraft> draft: AppState.config;
@@ -28,11 +28,12 @@ export component InitializePage inherits VerticalLayout {
     private property <bool> draft-captive-portal: root.saved-captive-portal;
     private property <bool> last-step: root.step-index + 1 == root.step-count;
     private property <bool> saving: SetupState.save-feedback.status == SaveStatus.Saving;
+    private property <bool> enabled: AppState.system-preferences.initialized && !root.saving;
     private property <bool> interactive: pages.transition.interactive;
     spacing: Size.spacing-sm;
 
     function advance() {
-        if !next.enabled { return; }
+        if !next.accepts-input { return; }
         if root.last-step {
             SetupState.complete-setup({
                 preferences: {
@@ -52,14 +53,14 @@ export component InitializePage inherits VerticalLayout {
     }
 
     function retreat() {
-        if !root.interactive || root.step-index == 0 { return; }
+        if !root.interactive || !root.enabled || root.step-index == 0 { return; }
         SetupState.save-feedback = { status: SaveStatus.Idle, message: "" };
         root.step-index -= 1;
     }
 
     changed saved-auto-start => { root.draft-auto-start = root.saved-auto-start; }
     changed saved-captive-portal => { root.draft-captive-portal = root.saved-captive-portal; }
-    changed active => { if !root.active { account.password = ""; } }
+    changed input-enabled => { if !root.input-enabled { account.password = ""; } }
 
     LText {
         text: SetupState.recovering ? "重新设置" : "首次设置";
@@ -80,16 +81,17 @@ export component InitializePage inherits VerticalLayout {
 
     pages := PageStack {
         current: root.step-index;
-        input-enabled: root.active && AppState.system-preferences.initialized && !root.saving;
+        input-enabled: root.input-enabled;
         vertical-stretch: 1;
         clip: true;
 
         RefreshSystemPreferences {
-            active: root.active && !root.saving;
+            active: root.input-enabled && !root.saving;
         }
 
         warning := WarningForNonEmptyFolder {
             transition: pages.transition;
+            enabled: root.enabled;
             included: SetupState.directory-has-other-files;
             focus-content => { next.focus(); }
         }
@@ -97,12 +99,14 @@ export component InitializePage inherits VerticalLayout {
         directory := ConfirmInstallationFolder {
             index: warning.next-index;
             transition: pages.transition;
+            enabled: root.enabled;
             focus-content => { next.focus(); }
         }
 
         account := AddSecret {
             index: directory.next-index;
             transition: pages.transition;
+            enabled: root.enabled;
             included: !SetupState.has-saved-account;
             accepted => { root.advance(); }
         }
@@ -110,18 +114,21 @@ export component InitializePage inherits VerticalLayout {
         exit-behavior := ConfigureExitBehavior {
             index: account.next-index;
             transition: pages.transition;
+            enabled: root.enabled;
             close-to-tray <=> root.draft.close-to-tray;
         }
 
         reconnect := ConfigureReconnect {
             index: exit-behavior.next-index;
             transition: pages.transition;
+            enabled: root.enabled;
             config <=> root.draft;
         }
 
         auto-start := ConfigureAutoStart {
             index: reconnect.next-index;
             transition: pages.transition;
+            enabled: root.enabled;
             included: AppState.auto-start-available;
             checked <=> root.draft-auto-start;
             focus-content => {
@@ -133,6 +140,7 @@ export component InitializePage inherits VerticalLayout {
         captive-portal := ConfigureCaptivePortal {
             index: auto-start.next-index;
             transition: pages.transition;
+            enabled: root.enabled;
             included: Platform.os == windows;
             checked <=> root.draft-captive-portal;
             focus-content => {
@@ -151,7 +159,8 @@ export component InitializePage inherits VerticalLayout {
             radius: Size.radius-sm;
             border-color: Palette.panel-border;
             background-color: transparent;
-            enabled: root.interactive;
+            enabled: root.enabled;
+            input-enabled: root.interactive;
             clicked => { root.retreat(); }
         }
         Rectangle {
@@ -162,7 +171,8 @@ export component InitializePage inherits VerticalLayout {
             text: root.saving ? "正在保存" : root.last-step ? "保存设置"
                 : warning.selected ? "仍然继续" : directory.selected ? "确认目录" : "下一步";
             icon: root.last-step ? IconSet.Save : IconSet.ChevronRight;
-            enabled: root.interactive && (!account.selected || (account.username != "" && account.password != ""));
+            input-enabled: root.interactive;
+            enabled: root.enabled && (!account.selected || (account.username != "" && account.password != ""));
             radius: Size.radius-sm;
             min-width: 90px;
             primary-color: warning.selected ? Palette.red.darker(0.25) : Palette.action;

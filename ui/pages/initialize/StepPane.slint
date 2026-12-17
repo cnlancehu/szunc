@@ -11,14 +11,17 @@ import { SetupState } from "state.slint";
 
 export component StepPane inherits SlidePane {
     in property <string> title;
+    in property <bool> enabled: true;
+    private property <bool> focus-ready: root.enabled && root.interactive;
     out property <int> next-index: root.index + (root.included ? 1 : 0);
     callback focus-content();
 
-    changed interactive => {
-        if root.interactive { root.focus-content(); }
+    changed focus-ready => {
+        if root.focus-ready { root.focus-content(); }
     }
 
     LVerticalScrollView {
+        input-enabled: root.interactive;
         content-padding-right: Size.spacing-lg;
         spacing: Size.spacing-sm;
 

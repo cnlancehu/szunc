@@ -28,6 +28,7 @@ component ScrollViewButton inherits TouchArea {
 component ScrollBar inherits LRectangle {
     in property <length> maximum;
     in property <length> page-size;
+    in property <bool> input-enabled: true;
     in-out property <length> value;
 
     property <bool> hovered: touch-area.has-hover || touch-area.pressed || up-scroll-button.has-hover || down-scroll-button.has-hover;
@@ -66,6 +67,7 @@ component ScrollBar inherits LRectangle {
     }
 
     touch-area := TouchArea {
+        enabled: root.input-enabled;
         property <length> mouse-position: self.mouse-y;
         property <{ value: length, maximum: length, position: length }> saved-values;
 
@@ -104,6 +106,7 @@ component ScrollBar inherits LRectangle {
     }
 
     up-scroll-button := ScrollViewButton {
+        enabled: root.input-enabled;
         opacity: root.hovered ? 1 : 0;
         x: (parent.width - self.width) / 2;
         y: root.button-margin;
@@ -114,6 +117,7 @@ component ScrollBar inherits LRectangle {
     }
 
     down-scroll-button := ScrollViewButton {
+        enabled: root.input-enabled;
         opacity: root.hovered ? 1 : 0;
         rotation: 180deg;
         x: (parent.width - self.width) / 2;
@@ -128,6 +132,7 @@ component ScrollBar inherits LRectangle {
 export component LVerticalScrollView {
     in property <length> spacing;
     in property <length> content-padding-right;
+    in property <bool> input-enabled: true;
 
     min-height: Size.control-lg;
     min-width: Size.control-lg;
@@ -137,6 +142,7 @@ export component LVerticalScrollView {
     preferred-width: 100%;
 
     flickable := Flickable {
+        interactive: root.input-enabled;
         mouse-drag-pan-enabled: false;
         content-y <=> scroll-bar.value;
         content-width: self.width;
@@ -156,10 +162,17 @@ export component LVerticalScrollView {
     }
 
     scroll-bar := ScrollBar {
+        input-enabled: root.input-enabled;
         width: Size.spacing-lg;
         x: parent.width - self.width;
         height: parent.height;
         maximum: max(0px, flickable.content-height - flickable.height);
         page-size: flickable.height;
+    }
+
+    // Flickable.interactive blocks panning, but still accepts wheel events.
+    TouchArea {
+        enabled: !root.input-enabled;
+        scroll-event(_) => { return accept; }
     }
 }

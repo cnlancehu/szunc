@@ -39,7 +39,8 @@ export component PreferencesForm inherits VerticalLayout {
     in-out property <ConfigDraft> config;
     in-out property <bool> auto-start;
     in-out property <bool> disable-captive-portal;
-    in property <bool> enabled;
+    in property <bool> enabled: true;
+    in property <bool> input-enabled: true;
     callback edit-account;
     forward-focus: account;
     spacing: Size.spacing-lg;
@@ -55,6 +56,7 @@ export component PreferencesForm inherits VerticalLayout {
             width: self.preferred-width;
             radius: Size.radius-sm;
             enabled: root.enabled;
+            input-enabled: root.input-enabled;
             clicked => { root.edit-account(); }
         }
     }
@@ -68,6 +70,7 @@ export component PreferencesForm inherits VerticalLayout {
             network-events <=> root.config.trigger-network-events;
             power-events <=> root.config.trigger-power-events;
             enabled: root.enabled;
+            input-enabled: root.input-enabled;
         }
     }
 
@@ -79,6 +82,7 @@ export component PreferencesForm inherits VerticalLayout {
             text: "宿舍区增强安全校验";
             checked <=> root.config.drcom-enhanced-security;
             enabled: root.enabled;
+            input-enabled: root.input-enabled;
         }
     }
 
@@ -89,16 +93,19 @@ export component PreferencesForm inherits VerticalLayout {
         TrayOption {
             checked <=> root.config.close-to-tray;
             enabled: root.enabled;
+            input-enabled: root.input-enabled;
         }
 
         if AppState.auto-start-available: AutoStartOption {
             checked <=> root.auto-start;
             editable: root.enabled;
+            input-enabled: root.input-enabled;
         }
 
         if Platform.os == windows: CaptivePortalOption {
             checked <=> root.disable-captive-portal;
             enabled: root.enabled;
+            input-enabled: root.input-enabled;
         }
     }
 
@@ -110,6 +117,7 @@ export component PreferencesForm inherits VerticalLayout {
             seamless-auth <=> root.config.drcom-seamless-auth;
             reported-device-type <=> root.config.drcom-report-mobile;
             enabled: root.enabled;
+            input-enabled: root.input-enabled;
         }
     }
 }

@@ -21,6 +21,8 @@ export component LNumberInput inherits FocusScope {
     in property <int> maximum: 100;
     in property <int> minimum-positive: 1;
     in property <string> label;
+    in property <bool> input-enabled: true;
+    private property <bool> accepts-input: root.enabled && root.input-enabled;
     private property <bool> editing: field.has-focus;
 
     width: 132px;
@@ -30,7 +32,7 @@ export component LNumberInput inherits FocusScope {
     focus-on-click: false;
     accessible-role: spinbox;
     accessible-label: root.label;
-    accessible-enabled: root.enabled;
+    accessible-enabled: root.accepts-input;
     accessible-value: root.value;
     accessible-value-minimum: 0;
     accessible-value-maximum: root.maximum;
@@ -48,7 +50,7 @@ export component LNumberInput inherits FocusScope {
     }
 
     function update-value(text: string, preserve-prefix: bool) {
-        if !root.enabled || !text.is-float() { return; }
+        if !root.accepts-input || !text.is-float() { return; }
         let number = text.to-float();
         root.value = root.bounded-value(number);
         // Allow a single-digit prefix while typing a value like 15.
@@ -58,7 +60,7 @@ export component LNumberInput inherits FocusScope {
     }
 
     function step(delta: int) {
-        if !root.enabled { return; }
+        if !root.accepts-input { return; }
         let next = root.value + delta;
         root.value = delta < 0 && next < root.minimum-positive ? 0 : root.bounded-value(next);
         field.text = root.value;
@@ -73,6 +75,7 @@ export component LNumberInput inherits FocusScope {
         if !root.editing { field.text = root.value; }
     }
     capture-key-pressed(event) => {
+        if !root.accepts-input { return reject; }
         if event.text == Key.UpArrow || event.text == Key.DownArrow {
             root.step(event.text == Key.UpArrow ? 1 : -1);
             return accept;
@@ -81,7 +84,7 @@ export component LNumberInput inherits FocusScope {
     }
 
     TouchArea {
-        enabled: root.enabled;
+        enabled: root.accepts-input;
         scroll-event(event) => {
             if root.editing && event.delta-y != 0px {
                 root.step(event.delta-y > 0px ? 1 : -1);
@@ -94,6 +97,7 @@ export component LNumberInput inherits FocusScope {
             accessible-role: none;
             text: root.value;
             enabled: root.enabled;
+            input-enabled: root.input-enabled;
             input-type: InputType.number;
             trailing-padding: controls.width + Size.spacing-xs;
             edited(text) => { root.update-value(text, root.editing); }
@@ -108,6 +112,7 @@ export component LNumberInput inherits FocusScope {
             StepButton {
                 icon: IconSet.Minus;
                 enabled: root.enabled && root.value > 0;
+                input-enabled: root.input-enabled;
                 accessible-label: "减一";
                 clicked => { root.step(-1); field.focus(); }
             }
@@ -115,6 +120,7 @@ export component LNumberInput inherits FocusScope {
             StepButton {
                 icon: IconSet.Plus;
                 enabled: root.enabled && root.value < root.maximum;
+                input-enabled: root.input-enabled;
                 accessible-label: "加一";
                 clicked => { root.step(1); field.focus(); }
             }

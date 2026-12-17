@@ -12,7 +12,7 @@ import { PreferencesForm } from "preferences.slint";
 import { SettingsState } from "state.slint";
 
 export component SettingsPage inherits VerticalLayout {
-    in property <bool> active;
+    in property <bool> input-enabled;
     private property <ConfigDraft> saved-config: AppState.config;
     private property <ConfigDraft> draft: root.saved-config;
     private property <bool> saved-auto-start: AppState.auto-start-enabled;
@@ -29,7 +29,7 @@ export component SettingsPage inherits VerticalLayout {
     spacing: Size.spacing-sm;
 
     function save() {
-        if !submit.enabled { return; }
+        if !submit.accepts-input { return; }
         if root.editing-account {
             SettingsState.save-campus-account(account.username, account.password);
         } else {
@@ -51,7 +51,7 @@ export component SettingsPage inherits VerticalLayout {
     }
 
     function focus-current-pane() {
-        if !root.interactive { return; }
+        if !root.interactive || root.saving { return; }
         if root.editing-account { account.focus(); }
         else { preferences.focus(); }
     }
@@ -68,8 +68,8 @@ export component SettingsPage inherits VerticalLayout {
     changed draft-auto-start => {
         if root.draft-auto-start != root.saved-auto-start { SettingsState.dismiss-save-feedback(); }
     }
-    changed active => {
-        if !root.active && root.editing-account { root.show-account(false); }
+    changed input-enabled => {
+        if !root.input-enabled && root.editing-account { root.show-account(false); }
     }
     changed save-status => {
         if !root.editing-account && (root.save-status == SaveStatus.Partial || root.save-status == SaveStatus.Failed) {
@@ -91,17 +91,17 @@ export component SettingsPage inherits VerticalLayout {
 
     pages := PageStack {
         current: root.editing-account ? 1 : 0;
-        animated: root.active;
-        input-enabled: root.active && !root.saving;
+        animated: root.input-enabled;
+        input-enabled: root.input-enabled;
         vertical-stretch: 1;
         clip: true;
         changed moving => { root.focus-current-pane(); }
 
         RefreshSystemPreferences {
-            active: root.active && !root.editing-account && !root.saving;
+            active: root.input-enabled && !root.editing-account && !root.saving;
         }
 
-        SettingsPane {
+        preferences-pane := SettingsPane {
             index: 0;
             transition: pages.transition;
             save-feedback: SettingsState.save-feedback;
@@ -110,12 +110,13 @@ export component SettingsPage inherits VerticalLayout {
                 config <=> root.draft;
                 auto-start <=> root.draft-auto-start;
                 disable-captive-portal <=> root.draft-captive-portal;
-                enabled: root.interactive && !root.editing-account;
+                enabled: !root.saving;
+                input-enabled: preferences-pane.interactive;
                 edit-account => { root.show-account(true); }
             }
         }
 
-        SettingsPane {
+        account-pane := SettingsPane {
             index: 1;
             transition: pages.transition;
             save-feedback: SettingsState.save-feedback;
@@ -125,7 +126,8 @@ export component SettingsPage inherits VerticalLayout {
             }
 
             account := SecretInput {
-                enabled: root.interactive && root.editing-account;
+                enabled: !root.saving;
+                input-enabled: account-pane.interactive;
                 accepted => { root.save(); }
             }
         }
@@ -139,7 +141,8 @@ export component SettingsPage inherits VerticalLayout {
             text: "取消";
             icon: IconSet.ChevronLeft;
             radius: Size.radius-sm;
-            enabled: root.interactive;
+            enabled: !root.saving;
+            input-enabled: root.interactive;
             clicked => { root.show-account(false); }
         }
 
@@ -152,7 +155,8 @@ export component SettingsPage inherits VerticalLayout {
             icon: IconSet.Save;
             primary-color: Palette.action;
             radius: Size.radius-sm;
-            enabled: root.interactive && (root.editing-account
+            input-enabled: root.interactive;
+            enabled: !root.saving && (root.editing-account
                 ? account.username != "" && account.password != "" : root.preferences-changed);
             clicked => { root.save(); }
         }

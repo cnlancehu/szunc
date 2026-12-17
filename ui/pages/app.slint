@@ -14,8 +14,7 @@ import { TabBar, TabId, TabItem } from "tabs.slint";
 component TabPane inherits PagePane {
     in property <int> index;
     in property <int> current;
-    out property <bool> selected: root.index == root.current;
-    out property <bool> ready: root.selected && root.opacity >= 0.999;
+    selected: root.index == root.current;
     offset: clamp(root.index - root.current, -1, 1);
     opacity: root.selected ? 1 : 0;
 
@@ -25,14 +24,10 @@ component TabPane inherits PagePane {
     }
 
     @children
-
-    if !root.ready: TouchArea {
-        scroll-event(_) => { return accept; }
-    }
 }
 
 export component AppPages inherits FocusScope {
-    in property <bool> active;
+    in property <bool> input-enabled;
     private property <int> current: 0;
     init => {
         if SettingsState.save-feedback.status == SaveStatus.Partial { root.current = 1; }
@@ -48,7 +43,7 @@ export component AppPages inherits FocusScope {
 
     // Fallback only: let the focused control handle the arrows first.
     key-pressed(event) => {
-        if !root.active || root.tabs.length < 2
+        if !root.input-enabled || root.tabs.length < 2
             || event.modifiers.shift || event.modifiers.control
             || event.modifiers.alt || event.modifiers.meta
             || (event.text != Key.LeftArrow && event.text != Key.RightArrow) {
@@ -65,7 +60,7 @@ export component AppPages inherits FocusScope {
         spacing: 18px;
 
         TabBar {
-            active: root.active;
+            input-enabled: root.input-enabled;
             current <=> root.current;
             tabs: root.tabs;
         }
@@ -77,14 +72,19 @@ export component AppPages inherits FocusScope {
             for tab[i] in root.tabs: pane := TabPane {
                 index: i;
                 current: root.current;
+                input-enabled: root.input-enabled;
 
-                if tab.id == TabId.Overview: MainPage { }
-                if tab.id == TabId.Settings: SettingsPage {
-                    active: root.active && pane.ready;
+                if tab.id == TabId.Overview: MainPage {
+                    input-enabled: pane.interactive;
                 }
-                if tab.id == TabId.Logs: LogsPage { }
+                if tab.id == TabId.Settings: SettingsPage {
+                    input-enabled: pane.interactive;
+                }
+                if tab.id == TabId.Logs: LogsPage {
+                    input-enabled: pane.interactive;
+                }
                 if tab.id == TabId.About: AboutPage {
-                    active: root.active && pane.ready;
+                    input-enabled: pane.interactive;
                 }
             }
         }

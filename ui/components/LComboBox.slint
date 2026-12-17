@@ -9,6 +9,7 @@ export component LComboBox inherits FocusScope {
     in property <[string]> model;
     in property <int> current-index: -1;
     in property <string> label;
+    in property <bool> input-enabled: true;
     out property <string> current-value: root.has-current ? root.model[root.current-index] : "";
     callback selected(int);
 
@@ -19,6 +20,7 @@ export component LComboBox inherits FocusScope {
     private property <int> option-count: root.model.length
         - (root.list-current-index >= 0 && root.list-current-index < root.model.length ? 1 : 0);
     private property <bool> selectable: root.enabled && root.model.length > (root.has-current ? 1 : 0);
+    private property <bool> accepts-input: root.selectable && root.input-enabled;
     private property <bool> trigger-focused: trigger.has-focus;
 
     min-width: 132px;
@@ -33,7 +35,7 @@ export component LComboBox inherits FocusScope {
     }
 
     function open-list() {
-        if !root.selectable || root.expanded { return; }
+        if !root.accepts-input || root.expanded { return; }
         trigger.focus();
         root.list-current-index = root.has-current ? root.current-index : -1;
         root.highlighted-row = 0;
@@ -41,7 +43,7 @@ export component LComboBox inherits FocusScope {
     }
 
     function select(row: int) {
-        if !root.expanded || !root.selectable || row < 0 || row >= root.option-count { return; }
+        if !root.expanded || !root.accepts-input || row < 0 || row >= root.option-count { return; }
         root.expanded = false;
         root.selected(root.option-index(row));
     }
@@ -50,8 +52,8 @@ export component LComboBox inherits FocusScope {
         if root.trigger-focused { trigger.ensure-visible(ScrollBehavior.instant); }
         else { root.expanded = false; }
     }
-    changed selectable => {
-        if !root.selectable { root.expanded = false; }
+    changed accepts-input => {
+        if !root.accepts-input { root.expanded = false; }
     }
     changed current-index => { root.expanded = false; }
     changed option-count => {
@@ -59,7 +61,7 @@ export component LComboBox inherits FocusScope {
     }
 
     capture-key-pressed(event) => {
-        if !root.selectable { return reject; }
+        if !root.accepts-input { return reject; }
         if event.text == Key.UpArrow || event.text == Key.DownArrow {
             if root.expanded {
                 let step = event.text == Key.UpArrow ? -1 : 1;
@@ -99,6 +101,7 @@ export component LComboBox inherits FocusScope {
                     height: Size.input-height;
                     horizontal-stretch: 1;
                     enabled: root.selectable;
+                    input-enabled: root.input-enabled;
                     radius: Size.radius-md;
                     border-width: 0px;
                     background-color: transparent;
@@ -149,7 +152,7 @@ export component LComboBox inherits FocusScope {
                     height: root.expanded ? self.content-height : 0px;
                     clip: true;
                     accessible-role: list;
-                    accessible-enabled: root.expanded;
+                    accessible-enabled: root.expanded && root.accepts-input;
                     animate height {
                         duration: Transition.duration-short;
                         easing: Transition.timing-function;
@@ -171,7 +174,7 @@ export component LComboBox inherits FocusScope {
                             background: option.has-hover || self.highlighted ? Palette.gray6 : transparent;
 
                             accessible-role: list-item;
-                            accessible-enabled: root.expanded && root.selectable;
+                            accessible-enabled: root.expanded && root.accepts-input;
                             accessible-label: self.value;
                             accessible-action-default => { root.select(row); }
 
@@ -190,7 +193,7 @@ export component LComboBox inherits FocusScope {
                             }
 
                             option := TouchArea {
-                                enabled: root.expanded && root.selectable;
+                                enabled: root.expanded && root.accepts-input;
                                 clicked => { root.select(row); }
                             }
                         }

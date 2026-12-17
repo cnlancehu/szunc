@@ -56,7 +56,6 @@ component AboutLink inherits LButtonBase {
 }
 
 export component AboutPage inherits LVerticalScrollView {
-    in property <bool> active;
     private property <string> feedback;
     content-padding-right: Size.spacing-lg;
     spacing: Size.spacing-lg;
@@ -85,6 +84,8 @@ export component AboutPage inherits LVerticalScrollView {
             }
 
             TouchArea {
+                enabled: root.input-enabled;
+
                 HorizontalLayout {
                     Image {
                         source: @image-url("../../assets/lance.png");
@@ -110,7 +111,7 @@ export component AboutPage inherits LVerticalScrollView {
     if AppState.connection-status == ConnectionStatus.Online
         || UpdateState.status != UpdateStatus.Idle
         || UpdateState.feedback != "": UpdatePanel {
-        active: root.active;
+        input-enabled: root.input-enabled;
         open-release(target) => { root.open(target); }
     }
 
@@ -122,7 +123,7 @@ export component AboutPage inherits LVerticalScrollView {
             label: "文档";
             address: "https://lance.hk/szunc";
             icon: IconSet.BookOpen;
-            enabled: root.active;
+            input-enabled: root.input-enabled;
             clicked => { root.open(self.address); }
         }
 
@@ -131,7 +132,7 @@ export component AboutPage inherits LVerticalScrollView {
             address: "https://github.com/cnlancehu/szunc";
             icon: BrandIconSet.Github;
             icon-stroke-width: 0;
-            enabled: root.active;
+            input-enabled: root.input-enabled;
             clicked => { root.open(self.address); }
         }
 
@@ -139,7 +140,7 @@ export component AboutPage inherits LVerticalScrollView {
             label: "Issues";
             address: "https://github.com/cnlancehu/szunc/issues";
             icon: IconSet.CircleDot;
-            enabled: root.active;
+            input-enabled: root.input-enabled;
             clicked => { root.open(self.address); }
         }
 
@@ -147,7 +148,7 @@ export component AboutPage inherits LVerticalScrollView {
             label: "联系 Lance";
             address: "https://lance.hk/contact/";
             icon: IconSet.MessageCircle;
-            enabled: root.active;
+            input-enabled: root.input-enabled;
             clicked => { root.open(self.address); }
         }
     }

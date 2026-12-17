@@ -25,7 +25,7 @@ export component RootRouter inherits PageStack {
         transition: root.transition;
 
         ConfigErrorPage {
-            active: parent.interactive;
+            input-enabled: parent.interactive;
         }
     }
     if root.show-setup: SlidePane {
@@ -33,7 +33,7 @@ export component RootRouter inherits PageStack {
         transition: root.transition;
 
         InitializePage {
-            active: parent.interactive;
+            input-enabled: parent.interactive;
         }
     }
     if root.show-home: SlidePane {
@@ -41,7 +41,7 @@ export component RootRouter inherits PageStack {
         transition: root.transition;
 
         AppPages {
-            active: parent.interactive;
+            input-enabled: parent.interactive;
         }
     }
 }

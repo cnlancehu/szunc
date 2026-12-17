@@ -3,7 +3,9 @@ import { WindowState } from "@ui/window/state.slint";
 import { LRectangle } from "LRectangle.slint";
 
 export component LButtonBase inherits LRectangle {
+    // enabled controls disabled styling; input-enabled is a nonvisual gate.
     in property <bool> enabled: true;
+    in property <bool> input-enabled: true;
     in property <bool> tab-stop: true;
     in property <bool> draw-focus-ring: true;
     in property <brush> primary-color: Palette.gray3;
@@ -11,16 +13,17 @@ export component LButtonBase inherits LRectangle {
     in property <brush> background-color-hovered: primary-color.transparentize(0.82);
     in property <brush> focus-color: Palette.gray1;
     in property <length> radius: Size.radius-2xl;
+    out property <bool> accepts-input: root.enabled && root.input-enabled;
     out property <bool> has-focus: keys.has-focus;
     out property <bool> hovered: pointer.has-hover;
     out property <bool> pressed: pointer.pressed;
-    out property <bool> keyboard-focused: root.has-focus && root.enabled && WindowState.keyboard-input;
+    out property <bool> keyboard-focused: root.has-focus && root.accepts-input && WindowState.keyboard-input;
 
     callback clicked;
 
     accessible-role: button;
-    accessible-enabled: root.enabled;
-    accessible-action-default => { if root.enabled { root.clicked(); } }
+    accessible-enabled: root.accepts-input;
+    accessible-action-default => { if root.accepts-input { root.clicked(); } }
     forward-focus: keys;
 
     background: root.hovered ? root.background-color-hovered : root.background-color;
@@ -36,7 +39,7 @@ export component LButtonBase inherits LRectangle {
     @children
 
     pointer := TouchArea {
-        enabled: root.enabled;
+        enabled: root.accepts-input;
         clicked => {
             keys.focus();
             root.clicked();
@@ -46,10 +49,11 @@ export component LButtonBase inherits LRectangle {
     keys := FocusScope {
         width: parent.width;
         height: parent.height;
-        enabled: root.enabled;
+        enabled: root.accepts-input;
         focus-on-click: false;
         focus-on-tab-navigation: root.tab-stop;
         key-pressed(event) => {
+            if !root.accepts-input { return reject; }
             if event.text == Key.Space || event.text == Key.Return {
                 if !event.repeat { root.clicked(); }
                 return accept;

@@ -17,6 +17,7 @@ export component SettingsPane inherits SlidePane {
     in property <SaveFeedback> save-feedback;
 
     LVerticalScrollView {
+        input-enabled: root.interactive;
         content-padding-right: Size.spacing-lg;
         spacing: Size.spacing-lg;
 

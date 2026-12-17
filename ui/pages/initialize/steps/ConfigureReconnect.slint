@@ -12,7 +12,8 @@ export component ConfigureReconnect inherits StepPane {
         interval-seconds <=> root.config.reconnect-interval-seconds;
         network-events <=> root.config.trigger-network-events;
         power-events <=> root.config.trigger-power-events;
-        enabled: root.interactive;
+        enabled: root.enabled;
+        input-enabled: root.interactive;
     }
 
     Recommended { }

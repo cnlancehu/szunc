@@ -12,10 +12,12 @@ export component LLineInput inherits LRectangle {
     in property <InputType> input-type: InputType.text;
     in property <length> trailing-padding: reveal.visible ? 47px : 12px;
     in property <bool> enabled: true;
-    out property <bool> has-focus: input.has-focus || reveal.has-focus;
+    in property <bool> input-enabled: true;
+    out property <bool> has-focus: root.accepts-input && (input.has-focus || reveal.has-focus);
+    private property <bool> accepts-input: root.enabled && root.input-enabled;
 
     private property <bool> password-revealed;
-    private property <bool> show-focus-ring: root.enabled && input.has-focus && WindowState.keyboard-input;
+    private property <bool> show-focus-ring: root.accepts-input && input.has-focus && WindowState.keyboard-input;
     callback accepted();
     callback edited(string);
 
@@ -23,15 +25,15 @@ export component LLineInput inherits LRectangle {
     accessible-label: root.label;
     accessible-placeholder-text: root.placeholder;
     accessible-value: root.text;
-    accessible-enabled: root.enabled;
+    accessible-enabled: root.accepts-input;
     accessible-action-set-value(value) => {
-        if root.enabled {
+        if root.accepts-input {
             root.text = value;
             root.edited(value);
         }
     }
     accessible-action-set-selection-offsets(anchor, focus) => {
-        input.set-selection-offsets(anchor, focus);
+        if root.accepts-input { input.set-selection-offsets(anchor, focus); }
     }
 
     forward-focus: input;
@@ -49,7 +51,7 @@ export component LLineInput inherits LRectangle {
     }
 
     TouchArea {
-        enabled: root.enabled;
+        enabled: root.accepts-input;
         clicked => { input.focus(); }
     }
 
@@ -74,7 +76,7 @@ export component LLineInput inherits LRectangle {
             width: max(parent.width, self.preferred-width + self.text-cursor-width);
             height: parent.height;
             text <=> root.text;
-            enabled: root.enabled;
+            enabled: root.accepts-input;
             color: Palette.gray1;
             selection-foreground-color: Palette.gray1;
             selection-background-color: Palette.gray4;
@@ -96,6 +98,7 @@ export component LLineInput inherits LRectangle {
     reveal := LButton {
         visible: root.input-type == InputType.password;
         enabled: root.enabled && self.visible;
+        input-enabled: root.input-enabled;
         x: parent.width - self.width - 6px;
         y: (parent.height - self.height) / 2;
         width: 34px;

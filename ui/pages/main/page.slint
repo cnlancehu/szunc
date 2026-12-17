@@ -11,6 +11,7 @@ import { FontWeight, Palette, Size, Transition } from "@ui/style.slint";
 import { IconSet } from "@lucide";
 
 export component MainPage inherits VerticalLayout {
+    in property <bool> input-enabled: true;
     private property <ConnectionStatus> status: AppState.connection-status;
     alignment: center;
     cross-axis-alignment: center;
@@ -44,6 +45,7 @@ export component MainPage inherits VerticalLayout {
         radius: Size.radius-sm;
         border-color: Palette.panel-border;
         enabled: !AppState.network-check-in-progress;
+        input-enabled: root.input-enabled;
         clicked => { AppState.request-network-check(); }
     }
 

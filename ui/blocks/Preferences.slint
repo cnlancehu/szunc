@@ -23,6 +23,7 @@ export component AutoStartOption inherits LCheckBox {
 
 export component CaptivePortalOption inherits VerticalLayout {
     in property <bool> enabled: true;
+    in property <bool> input-enabled: true;
     in-out property <bool> checked <=> toggle.checked;
     forward-focus: toggle;
     spacing: Size.spacing-xs;
@@ -30,11 +31,13 @@ export component CaptivePortalOption inherits VerticalLayout {
     toggle := LCheckBox {
         text: "禁用 Windows 网络认证弹窗";
         enabled: root.enabled && AppState.system-preferences.captive-portal-readable;
+        input-enabled: root.input-enabled;
     }
 }
 
 export component ReconnectOptions inherits VerticalLayout {
     in property <bool> enabled: true;
+    in property <bool> input-enabled: true;
     in-out property <int> interval-seconds <=> interval-field.value;
     in-out property <bool> network-events;
     in-out property <bool> power-events;
@@ -54,6 +57,7 @@ export component ReconnectOptions inherits VerticalLayout {
             minimum-positive: AppState.minimum-reconnect-interval-seconds;
             maximum: AppState.maximum-reconnect-interval-seconds;
             enabled: root.enabled;
+            input-enabled: root.input-enabled;
             label: "每轮检查结束后等待的秒数，0 表示关闭定时检查";
         }
 
@@ -73,11 +77,13 @@ export component ReconnectOptions inherits VerticalLayout {
         text: "网络状态变化时";
         checked <=> root.network-events;
         enabled: root.enabled;
+        input-enabled: root.input-enabled;
     }
     if AppState.supports-system-events: LCheckBox {
         text: "从睡眠唤醒时";
         checked <=> root.power-events;
         enabled: root.enabled;
+        input-enabled: root.input-enabled;
     }
 }
 
@@ -98,6 +104,7 @@ export component RefreshSystemPreferences {
 
 export component AdvancedOptions inherits VerticalLayout {
     in property <bool> enabled: true;
+    in property <bool> input-enabled: true;
     in-out property <bool> seamless-auth;
     in-out property <bool> reported-device-type;
     spacing: Size.spacing-xs;
@@ -106,6 +113,7 @@ export component AdvancedOptions inherits VerticalLayout {
         text: "宿舍区无感认证";
         checked <=> root.seamless-auth;
         enabled: root.enabled;
+        input-enabled: root.input-enabled;
     }
 
     HorizontalLayout {
@@ -126,6 +134,7 @@ export component AdvancedOptions inherits VerticalLayout {
             model: ["非手机", "手机"];
             current-index: root.reported-device-type ? 1 : 0;
             enabled: root.enabled;
+            input-enabled: root.input-enabled;
             selected(index) => { root.reported-device-type = index == 1; }
         }
     }

@@ -10,7 +10,8 @@ export component ConfigureAutoStart inherits StepPane {
     forward-focus: auto-start;
 
     auto-start := AutoStartOption {
-        editable: root.interactive;
+        editable: root.enabled;
+        input-enabled: root.interactive;
     }
 
     LText {

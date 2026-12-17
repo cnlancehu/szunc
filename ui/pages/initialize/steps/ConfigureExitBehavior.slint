@@ -10,7 +10,8 @@ export component ConfigureExitBehavior inherits StepPane {
     focus-content => { tray.focus(); }
 
     tray := TrayOption {
-        enabled: root.interactive;
+        enabled: root.enabled;
+        input-enabled: root.interactive;
     }
 
     LText {
