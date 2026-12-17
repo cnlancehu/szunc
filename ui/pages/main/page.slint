@@ -1,6 +1,13 @@
-import { LButton, LStatusIndicator, LText } from "@ui/components.slint";
+import {
+    LHorizontalLayout,
+    LButtonBase,
+    LIcon,
+    LButton,
+    LStatusIndicator,
+    LText,
+} from "@ui/components.slint";
 import { AppState, ConnectionStatus } from "@ui/state.slint";
-import { FontWeight, Palette, Size } from "@ui/style.slint";
+import { FontWeight, Palette, Size, Transition } from "@ui/style.slint";
 import { IconSet } from "@lucide";
 
 export component MainPage inherits VerticalLayout {
@@ -38,5 +45,16 @@ export component MainPage inherits VerticalLayout {
         border-color: Palette.panel-border;
         enabled: !AppState.network-check-in-progress;
         clicked => { AppState.request-network-check(); }
+    }
+
+    LText {
+        height: root.status == ConnectionStatus.Offline ? self.preferred-height : 0;
+        text: "遇到问题？去看看日志";
+        color: Palette.gray3;
+
+        animate height {
+            duration: Transition.duration;
+            easing: Transition.timing-function;
+        }
     }
 }
