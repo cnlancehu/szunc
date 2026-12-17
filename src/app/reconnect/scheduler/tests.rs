@@ -56,7 +56,8 @@ impl Harness {
         let task = tokio::spawn(scheduler.run(
             config,
             mode,
-            move |_, _, submitted| {
+            move |_, _, submitted, network| {
+                assert!(network.is_current());
                 let (reply, result) = oneshot::channel();
                 assert!(started.send((reply, submitted)).is_ok());
                 async move { result.await.unwrap() }

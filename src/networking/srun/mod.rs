@@ -15,12 +15,10 @@ use reqwest::{
 use serde::Deserialize;
 use url::Url;
 
-const SRUN_HOST: &str = "net.szu.edu.cn";
+use super::SRUN_HOST;
+
 static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
-    // Keep the hostname in HTTPS URLs for SNI and certificate verification.
-    super::client_builder()
-        .https_only(true)
-        .resolve(SRUN_HOST, ([172, 31, 63, 36], 443).into())
+    super::campus_https_client_builder()
         .build()
         .expect("SRun HTTPS client should build")
 });

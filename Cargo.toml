@@ -132,7 +132,13 @@ slint-build = "1.19.1"
 winres = "0.1.12"
 
 [dev-dependencies]
+rcgen = { version = "0.14.12", default-features = false, features = [
+    "aws_lc_rs",
+] }
 tokio = { version = "1.54.1", features = ["test-util"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = [
+    "aws_lc_rs",
+] }
 
 [profile.release]
 panic = "abort"

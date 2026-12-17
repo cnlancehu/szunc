@@ -13,7 +13,8 @@ use tokio::{
 
 use self::checks::ActiveCheck;
 use super::{
-    ConnectionState, ConnectionStatus, ManualReply, ReconnectTask, Scheduler,
+    ConnectionState, ConnectionStatus, ManualReply, NetworkPath, ReconnectTask,
+    Scheduler,
     connection::{self, NetworkOutcome},
 };
 use crate::{
@@ -140,6 +141,7 @@ impl Scheduler {
             Configuration,
             watch::Sender<ConnectionState>,
             Arc<AtomicBool>,
+            NetworkPath,
         ) -> F,
         confirm_online: impl Fn() -> V,
     ) where
@@ -210,15 +212,18 @@ impl Scheduler {
                 continue;
             }
             let config = schedule.begin_check();
-            let network = self.network_changed.clone();
+            let network = NetworkPath {
+                changes: self.network_changed.clone(),
+                generation: network_generation,
+            };
+            let login_network = network.clone();
             let confirmation = confirm_online();
             check.start(
                 trigger,
-                |submitted| probe(config, self.state.clone(), submitted),
-                async move {
-                    let same_network = *network.borrow() == network_generation;
-                    same_network && confirmation.await
+                |submitted| {
+                    probe(config, self.state.clone(), submitted, login_network)
                 },
+                async move { network.is_current() && confirmation.await },
                 &self.state,
             );
         }

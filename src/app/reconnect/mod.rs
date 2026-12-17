@@ -49,6 +49,18 @@ pub(super) struct Scheduler {
     state: watch::Sender<ConnectionState>,
 }
 
+#[derive(Clone)]
+struct NetworkPath {
+    changes: watch::Receiver<u64>,
+    generation: u64,
+}
+
+impl NetworkPath {
+    fn is_current(&self) -> bool {
+        *self.changes.borrow() == self.generation
+    }
+}
+
 impl Reconnect {
     pub(super) fn channel() -> (Self, Scheduler) {
         let (manual, manual_requests) = mpsc::channel(MANUAL_QUEUE_CAPACITY);

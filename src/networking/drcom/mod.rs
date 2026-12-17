@@ -1,3 +1,5 @@
+mod security;
+
 use std::{
     collections::HashMap,
     io,
@@ -9,15 +11,15 @@ use std::{
 use anyhow::{Context, Result, bail, ensure};
 use regex::Regex;
 use reqwest::{
-    StatusCode, Version,
+    ClientBuilder, RequestBuilder, StatusCode, Version,
     header::{HeaderMap, HeaderValue},
 };
 use url::{Host, Url};
 
 use crate::{
     logging::error,
-    networking::client,
-    preferences::config::{DrComAuthentication, DrComDeviceType},
+    networking::{campus_https_client_builder, client},
+    preferences::config::{DrComAuthentication, DrComConfig, DrComDeviceType},
 };
 
 const PORTAL_IP: Ipv4Addr = Ipv4Addr::new(172, 30, 255, 42);
@@ -126,9 +128,8 @@ pub(crate) async fn login(
     redirect: &PortalRedirect,
     username: &str,
     password: &str,
-
-    device_type: DrComDeviceType,
-    authentication: DrComAuthentication,
+    config: DrComConfig,
+    same_network: impl FnOnce() -> bool,
     submitting: impl FnOnce(),
 ) -> Result<()> {
     let mut url = Url::parse(LOGIN_URL).expect("static URL must be valid");
@@ -146,7 +147,7 @@ pub(crate) async fn login(
     // ,1,	Mobile	Standard authentication
     // ,b,	Non-mobile	Seamless authentication
     // ,a,	Mobile	Seamless authentication
-    let prefix = match (device_type, authentication) {
+    let prefix = match (config.device_type, config.authentication) {
         (DrComDeviceType::Mobile, DrComAuthentication::Seamless) => ",a,",
         (DrComDeviceType::Mobile, DrComAuthentication::Standard) => ",1,",
         (DrComDeviceType::NonMobile, DrComAuthentication::Seamless) => ",b,",
@@ -155,24 +156,47 @@ pub(crate) async fn login(
 
     let account = format!("{prefix}{username}");
 
-    let timestamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .context("系统时间早于 Unix 纪元")?
-        .as_secs();
-
     let request = client()
         .post(url)
         .version(Version::HTTP_10)
         .header("User-Agent", "Dr.COM HTTP CLIENT")
         .header("Accept-Language", "zh-CN")
         .header("Connection", "Close")
-        .header("Time", timestamp.to_string())
         .form(&[
             ("DDDDD", account.as_str()),
             ("upass", password),
             ("0MKKey", "0123456789"),
             ("ver", "1.3.5.201712141.P.W.A"),
         ]);
+    submit_login(
+        request,
+        config.enhanced_security,
+        campus_https_client_builder,
+        same_network,
+        submitting,
+    )
+    .await
+}
+
+async fn submit_login(
+    request: RequestBuilder,
+    enhanced_security: bool,
+    probe_client: impl FnOnce() -> ClientBuilder,
+    same_network: impl FnOnce() -> bool,
+    submitting: impl FnOnce(),
+) -> Result<()> {
+    if enhanced_security {
+        let verified = security::verify_campus(probe_client()).await;
+        // A path change can be published before the scheduler cancels us.
+        ensure!(same_network(), "网络已切换，已取消本次登录");
+        verified?;
+    }
+
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .context("系统时间早于 Unix 纪元")?
+        .as_secs();
+    let request = request.header("Time", timestamp.to_string());
     submitting();
     let response = request
         .send()
@@ -212,3 +236,6 @@ fn local_ip_for_portal() -> io::Result<IpAddr> {
 
     Ok(socket.local_addr()?.ip())
 }
+
+#[cfg(test)]
+mod tests;

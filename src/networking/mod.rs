@@ -7,12 +7,22 @@ pub mod probe;
 
 use reqwest::{ClientBuilder, redirect::Policy};
 
+const SRUN_HOST: &str = "net.szu.edu.cn";
+const INTERNAL_REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+
 fn client_builder() -> ClientBuilder {
     ClientBuilder::new()
         .connect_timeout(Duration::from_secs(5))
-        .read_timeout(Duration::from_secs(15))
+        .read_timeout(INTERNAL_REQUEST_TIMEOUT)
         .user_agent("Lance Service")
         .redirect(Policy::none())
+}
+
+fn campus_https_client_builder() -> ClientBuilder {
+    // Keep the hostname in HTTPS URLs for SNI and certificate verification.
+    client_builder()
+        .https_only(true)
+        .resolve(SRUN_HOST, ([172, 31, 63, 36], 443).into())
 }
 
 /// HTTP client for internal network

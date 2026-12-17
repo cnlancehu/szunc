@@ -6,7 +6,7 @@ use std::sync::{
 use anyhow::{Context, Result};
 use tokio::sync::{Semaphore, watch};
 
-use super::{ConnectionState, ConnectionStatus};
+use super::{ConnectionState, ConnectionStatus, NetworkPath};
 use crate::{
     app::storage::Configuration,
     networking::{Status, drcom, probe, srun},
@@ -23,6 +23,7 @@ pub(super) async fn check(
     config: Configuration,
     state: watch::Sender<ConnectionState>,
     submitted: Arc<AtomicBool>,
+    network: NetworkPath,
 ) -> Result<NetworkOutcome> {
     let drcom_config = config.require().map_err(anyhow::Error::msg)?.drcom;
     let submitting = || submitted.store(true, Ordering::Relaxed);
@@ -34,8 +35,8 @@ pub(super) async fn check(
                 &portal,
                 &credentials.username,
                 &credentials.password,
-                drcom_config.device_type,
-                drcom_config.authentication,
+                drcom_config,
+                || network.is_current(),
                 submitting,
             )
             .await?;
