@@ -45,6 +45,12 @@ export component SettingsPage inherits VerticalLayout {
         }
     }
 
+    function reset-draft() {
+        root.draft = root.saved-config;
+        root.draft-auto-start = root.saved-auto-start;
+        root.draft-captive-portal = root.saved-captive-portal;
+    }
+
     function show-account(show: bool) {
         SettingsState.dismiss-save-feedback();
         root.editing-account = show;
@@ -73,9 +79,7 @@ export component SettingsPage inherits VerticalLayout {
     }
     changed save-status => {
         if !root.editing-account && (root.save-status == SaveStatus.Partial || root.save-status == SaveStatus.Failed) {
-            root.draft = root.saved-config;
-            root.draft-auto-start = root.saved-auto-start;
-            root.draft-captive-portal = root.saved-captive-portal;
+            root.reset-draft();
         }
         if root.editing-account && root.save-status == SaveStatus.Succeeded {
             root.editing-account = false;
@@ -137,13 +141,20 @@ export component SettingsPage inherits VerticalLayout {
         height: self.preferred-height;
         spacing: Size.spacing-sm;
 
-        if root.editing-account: LButton {
+        LButton {
             text: "取消";
-            icon: IconSet.ChevronLeft;
+            icon: root.editing-account ? IconSet.ChevronLeft : IconSet.RotateCcw;
             radius: Size.radius-sm;
-            enabled: !root.saving;
+            enabled: !root.saving && (root.editing-account || root.preferences-changed);
             input-enabled: root.interactive;
-            clicked => { root.show-account(false); }
+            clicked => {
+                if root.editing-account {
+                    root.show-account(false);
+                } else {
+                    root.reset-draft();
+                    SettingsState.dismiss-save-feedback();
+                }
+            }
         }
 
         Rectangle {
