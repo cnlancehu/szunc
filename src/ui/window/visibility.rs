@@ -5,12 +5,10 @@ use std::sync::{
 
 use slint::{
     CloseRequestResponse, ComponentHandle, EventLoopError, Weak,
-    winit_030::{
-        WinitWindowAccessor,
-        winit::{dpi::LogicalPosition, window::Window},
-    },
+    winit_030::WinitWindowAccessor,
 };
 
+use super::center::center;
 use crate::{
     app::Storage,
     logging::log_error,
@@ -83,20 +81,6 @@ pub(super) fn initialize(
             center(window);
         });
     })
-}
-
-fn center(window: &Window) {
-    let Some(monitor) = window.current_monitor() else {
-        return;
-    };
-    let scale = monitor.scale_factor();
-    let position = monitor.position().to_logical::<i32>(scale);
-    let monitor_size = monitor.size().to_logical::<i32>(scale);
-    let window_size = window.outer_size().to_logical::<i32>(scale);
-    window.set_outer_position(LogicalPosition::new(
-        position.x + ((monitor_size.width - window_size.width) / 2).max(0),
-        position.y + ((monitor_size.height - window_size.height) / 2).max(0),
-    ));
 }
 
 pub(in crate::ui) fn show(app: Weak<App>) {
