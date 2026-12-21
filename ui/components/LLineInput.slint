@@ -96,6 +96,7 @@ export component LLineInput inherits LRectangle {
     }
 
     reveal := LButton {
+        tab-stop: false;
         visible: root.input-type == InputType.password;
         enabled: root.enabled && self.visible;
         input-enabled: root.input-enabled;

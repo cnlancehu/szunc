@@ -153,16 +153,7 @@ export component InitializePage inherits VerticalLayout {
     HorizontalLayout {
         height: self.preferred-height;
         spacing: 8px;
-        if root.step-index > 0: LButton {
-            text: "上一步";
-            icon: IconSet.ChevronLeft;
-            radius: Size.radius-sm;
-            border-color: Palette.panel-border;
-            background-color: transparent;
-            enabled: root.enabled;
-            input-enabled: root.interactive;
-            clicked => { root.retreat(); }
-        }
+
         Rectangle {
             horizontal-stretch: 1;
         }
@@ -177,6 +168,18 @@ export component InitializePage inherits VerticalLayout {
             min-width: 90px;
             primary-color: warning.selected ? Palette.red.darker(0.25) : Palette.action;
             clicked => { root.advance(); }
+        }
+
+        if root.step-index > 0: LButton {
+            layout-order: -1;
+            text: "上一步";
+            icon: IconSet.ChevronLeft;
+            radius: Size.radius-sm;
+            border-color: Palette.panel-border;
+            background-color: transparent;
+            enabled: root.enabled;
+            input-enabled: root.interactive;
+            clicked => { root.retreat(); }
         }
     }
 }

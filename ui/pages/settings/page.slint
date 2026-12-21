@@ -141,22 +141,6 @@ export component SettingsPage inherits VerticalLayout {
         height: self.preferred-height;
         spacing: Size.spacing-sm;
 
-        LButton {
-            text: "取消";
-            icon: root.editing-account ? IconSet.ChevronLeft : IconSet.RotateCcw;
-            radius: Size.radius-sm;
-            enabled: !root.saving && (root.editing-account || root.preferences-changed);
-            input-enabled: root.interactive;
-            clicked => {
-                if root.editing-account {
-                    root.show-account(false);
-                } else {
-                    root.reset-draft();
-                    SettingsState.dismiss-save-feedback();
-                }
-            }
-        }
-
         Rectangle {
             horizontal-stretch: 1;
         }
@@ -170,6 +154,23 @@ export component SettingsPage inherits VerticalLayout {
             enabled: !root.saving && (root.editing-account
                 ? account.username != "" && account.password != "" : root.preferences-changed);
             clicked => { root.save(); }
+        }
+
+        LButton {
+            layout-order: -1;
+            text: "取消";
+            icon: root.editing-account ? IconSet.ChevronLeft : IconSet.RotateCcw;
+            radius: Size.radius-sm;
+            enabled: !root.saving && (root.editing-account || root.preferences-changed);
+            input-enabled: root.interactive;
+            clicked => {
+                if root.editing-account {
+                    root.show-account(false);
+                } else {
+                    root.reset-draft();
+                    SettingsState.dismiss-save-feedback();
+                }
+            }
         }
     }
 }
