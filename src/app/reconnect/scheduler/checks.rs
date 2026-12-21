@@ -11,7 +11,8 @@ use anyhow::{Error, Result, anyhow};
 use tokio::{sync::watch, task::JoinSet, time::timeout};
 
 use super::{
-    ConnectionState, ConnectionStatus, ManualReply, NetworkOutcome, Trigger,
+    super::{ManualReply, ManualRequest},
+    ConnectionState, ConnectionStatus, NetworkOutcome, Trigger,
 };
 use crate::logging::{error, info};
 
@@ -32,6 +33,7 @@ struct AuthenticationUnconfirmed;
 pub(super) struct ActiveCheck {
     task: JoinSet<(Trigger, Result<NetworkOutcome>)>,
     submitted: Arc<AtomicBool>,
+    superseded: bool,
     gui_requested: bool,
     replies: Vec<ManualReply>,
 }
@@ -41,18 +43,43 @@ impl ActiveCheck {
         self.task.is_empty()
     }
 
-    pub(super) fn add_manual(&mut self, reply: Option<ManualReply>) {
-        self.replies.retain(|reply| !reply.is_closed());
-        self.gui_requested |= reply.is_none();
-        self.replies.extend(reply);
+    pub(super) fn accepts_manual(&self) -> bool {
+        self.is_idle() || !self.superseded
+    }
+
+    pub(super) fn add_manual(
+        &mut self,
+        request: ManualRequest,
+    ) -> Option<Trigger> {
+        match request {
+            ManualRequest::Gui => self.gui_requested = true,
+            ManualRequest::Execute(reply) => {
+                if reply.is_closed() {
+                    return None;
+                }
+                self.replies.retain(|reply| !reply.is_closed());
+                self.replies.push(reply);
+            }
+        }
+        self.is_idle().then_some(Trigger::Manual)
     }
 
     pub(super) fn has_manual(&self) -> bool {
         self.gui_requested || self.replies.iter().any(|r| !r.is_closed())
     }
 
-    pub(super) fn submitted(&self) -> bool {
-        self.submitted.load(Ordering::Relaxed)
+    pub(super) async fn on_auth_change(&mut self) -> Option<Trigger> {
+        if self.is_idle() {
+            return None;
+        }
+        // A submitted login may already have taken effect. Finish it for
+        // existing callers, leaving new requests queued for the new settings.
+        if self.submitted.load(Ordering::Relaxed) {
+            self.superseded = true;
+            return None;
+        }
+        self.cancel().await;
+        Some(Trigger::Settings)
     }
 
     pub(super) fn start<F>(
@@ -64,10 +91,13 @@ impl ActiveCheck {
     ) where
         F: Future<Output = Result<NetworkOutcome>> + Send + 'static,
     {
-        self.submitted = Arc::new(AtomicBool::new(false));
+        self.superseded = false;
+        self.submitted = Arc::default();
         let submitted = Arc::clone(&self.submitted);
         let probe = probe(Arc::clone(&submitted));
-        state.send_modify(|state| state.checking = true);
+        if !state.borrow().checking {
+            state.send_modify(|state| state.checking = true);
+        }
         self.task.spawn(async move {
             let outcome =
                 check_with_confirmation(probe, &submitted, confirm_online)
@@ -79,10 +109,8 @@ impl ActiveCheck {
     pub(super) async fn complete(
         &mut self,
         state: &watch::Sender<ConnectionState>,
-    ) -> ConnectionStatus {
-        let Some(outcome) = self.task.join_next().await else {
-            return state.borrow().status;
-        };
+    ) -> Option<ConnectionStatus> {
+        let outcome = self.task.join_next().await?;
         // Only publish results accepted by the scheduler. A path change can
         // discard a finished probe before this branch runs.
         let result = match outcome {
@@ -105,7 +133,7 @@ impl ActiveCheck {
         for reply in self.replies.drain(..) {
             let _ = reply.send(result.clone());
         }
-        status
+        Some(status)
     }
 
     pub(super) async fn cancel(&mut self) {

@@ -1,7 +1,7 @@
 use std::{sync::atomic::Ordering, time::Duration};
 
 use tokio::{
-    sync::mpsc,
+    sync::{mpsc, oneshot},
     task::JoinHandle,
     time::{advance, timeout},
 };
@@ -21,6 +21,12 @@ use crate::{
 
 type PendingProbe = oneshot::Sender<anyhow::Result<NetworkOutcome>>;
 
+struct Attempt {
+    reply: PendingProbe,
+    submitted: Arc<AtomicBool>,
+    config: Configuration,
+}
+
 fn config_with_interval(seconds: i32) -> Config {
     Config {
         reconnect: ReconnectConfig {
@@ -32,8 +38,7 @@ fn config_with_interval(seconds: i32) -> Config {
 }
 
 struct Harness {
-    probes: mpsc::UnboundedReceiver<(PendingProbe, Arc<AtomicBool>)>,
-    last_config: watch::Receiver<Option<Config>>,
+    probes: mpsc::UnboundedReceiver<Attempt>,
     confirmations: mpsc::UnboundedReceiver<oneshot::Sender<bool>>,
     configurations: watch::Sender<Configuration>,
     reconnect: Reconnect,
@@ -54,16 +59,19 @@ impl Harness {
         let (reconnect, scheduler) = Reconnect::channel();
         let (configurations, config) = watch::channel(initial);
         let (started, probes) = mpsc::unbounded_channel();
-        let (observed, last_config) = watch::channel(None);
         let (confirm, confirmations) = mpsc::unbounded_channel();
         let task = tokio::spawn(scheduler.run(
             config,
             mode,
             move |config, _, submitted, network| {
                 assert!(network.is_current());
-                observed.send_replace(config.require().ok());
                 let (reply, result) = oneshot::channel();
-                assert!(started.send((reply, submitted)).is_ok());
+                let attempt = Attempt {
+                    reply,
+                    submitted,
+                    config,
+                };
+                assert!(started.send(attempt).is_ok());
                 async move { result.await.unwrap() }
             },
             move || {
@@ -77,7 +85,6 @@ impl Harness {
         ));
         Self {
             probes,
-            last_config,
             confirmations,
             configurations,
             reconnect,
@@ -85,11 +92,34 @@ impl Harness {
         }
     }
 
-    async fn next_probe(&mut self) -> PendingProbe {
-        self.next_attempt().await.0
+    fn configure(&self, config: Config) {
+        self.configurations
+            .send_replace(Configuration::Ready(config));
     }
 
-    async fn next_attempt(&mut self) -> (PendingProbe, Arc<AtomicBool>) {
+    fn switch_path(&self) {
+        self.reconnect
+            .network_changed
+            .send_modify(|generation| *generation += 1);
+    }
+
+    async fn next_probe(&mut self) -> PendingProbe {
+        self.next_attempt().await.reply
+    }
+
+    async fn next_probe_for(&mut self, config: Config) -> PendingProbe {
+        let attempt = self.next_attempt().await;
+        assert_eq!(attempt.config.require().unwrap(), config);
+        attempt.reply
+    }
+
+    async fn next_login(&mut self) -> PendingProbe {
+        let attempt = self.next_attempt().await;
+        attempt.submitted.store(true, Ordering::Relaxed);
+        attempt.reply
+    }
+
+    async fn next_attempt(&mut self) -> Attempt {
         timeout(CHECK_TIMEOUT, self.probes.recv())
             .await
             .unwrap()
@@ -143,9 +173,7 @@ async fn setup_during_a_manual_request_still_checks_the_saved_config() {
     let mut harness = Harness::with_config(Configuration::Missing, true);
     let manual = harness.execute();
     let before_setup = harness.next_probe().await;
-    let _ = harness
-        .configurations
-        .send_replace(Configuration::Ready(config_with_interval(0)));
+    harness.configure(config_with_interval(0));
     tokio::task::yield_now().await;
     assert!(
         before_setup
@@ -184,9 +212,7 @@ async fn unrelated_edits_do_not_postpone_the_timer() {
 
     advance(Duration::from_secs(55)).await;
     config.reconnect.power_events = false;
-    harness
-        .configurations
-        .send_replace(Configuration::Ready(config));
+    harness.configure(config);
     let _periodic = harness.next_probe().await;
     assert_eq!(completed.elapsed(), Duration::from_secs(60));
     harness.finish().await;
@@ -209,9 +235,7 @@ async fn periodic_delay_starts_after_completion_and_uses_saved_interval() {
     assert_eq!(completed.elapsed(), Duration::from_secs(60));
 
     config.reconnect.interval = 10.try_into().unwrap();
-    let _ = harness
-        .configurations
-        .send_replace(Configuration::Ready(config));
+    harness.configure(config);
     assert!(second.send(Ok(NetworkOutcome::AlreadyOnline)).is_ok());
     assert_eq!(harness.idle().await, ConnectionStatus::Online);
     let completed = Instant::now();
@@ -225,9 +249,7 @@ async fn periodic_delay_starts_after_completion_and_uses_saved_interval() {
     harness.idle().await;
 
     config.reconnect.interval = ReconnectInterval::DISABLED;
-    let _ = harness
-        .configurations
-        .send_replace(Configuration::Ready(config));
+    harness.configure(config);
     tokio::task::yield_now().await;
     advance(Duration::from_secs(120)).await;
     assert!(harness.probes.try_recv().is_err());
@@ -238,21 +260,15 @@ async fn periodic_delay_starts_after_completion_and_uses_saved_interval() {
 async fn switching_paths_cancels_old_work_and_transfers_manual_waiters() {
     let mut harness = Harness::start(config_with_interval(0));
     let old = harness.next_probe().await;
-    let network = harness.reconnect.clone();
-    let manual = tokio::spawn(async move { network.execute().await });
+    let manual = harness.execute();
     harness.reconnect.network_changed.send_replace(0);
-    harness.reconnect.resumed.try_send(()).unwrap();
-    tokio::task::yield_now().await;
+    harness.resume().await;
     assert!(harness.probes.try_recv().is_err());
 
-    harness
-        .reconnect
-        .network_changed
-        .send_modify(|generation| *generation += 1);
+    harness.switch_path();
     let new = harness.next_probe().await;
     assert!(old.send(Ok(NetworkOutcome::Online("old"))).is_err());
-    harness.reconnect.resumed.try_send(()).unwrap();
-    tokio::task::yield_now().await;
+    harness.resume().await;
     assert!(harness.probes.try_recv().is_err());
     new.send(Ok(NetworkOutcome::Offline)).ok().unwrap();
     assert!(manual.await.unwrap().is_err());
@@ -289,9 +305,7 @@ async fn disabling_power_events_clears_a_pending_resume() {
     let probe = harness.next_probe().await;
     harness.resume().await;
     config.reconnect.power_events = false;
-    harness
-        .configurations
-        .send_replace(Configuration::Ready(config));
+    harness.configure(config);
     assert!(probe.send(Ok(NetworkOutcome::Offline)).is_ok());
     assert_eq!(harness.idle().await, ConnectionStatus::Offline);
     assert!(harness.probes.try_recv().is_err());
@@ -304,13 +318,10 @@ async fn a_simultaneous_edit_and_switch_start_one_check_on_the_new_path() {
     let mut harness = Harness::start(config);
     let old = harness.next_probe().await;
     config.drcom.enhanced_security = !config.drcom.enhanced_security;
-    harness
-        .configurations
-        .send_replace(Configuration::Ready(config));
-    harness.reconnect.network_changed.send_replace(1);
-    let replacement = harness.next_probe().await;
+    harness.configure(config);
+    harness.switch_path();
+    let replacement = harness.next_probe_for(config).await;
     assert!(old.is_closed());
-    assert_eq!(*harness.last_config.borrow(), Some(config));
     assert!(replacement.send(Ok(NetworkOutcome::AlreadyOnline)).is_ok());
     assert_eq!(harness.idle().await, ConnectionStatus::Online);
     assert!(harness.probes.try_recv().is_err());
@@ -327,7 +338,7 @@ async fn disabled_network_events_only_transfer_manual_checks() {
     harness.idle().await;
     advance(Duration::from_secs(60)).await;
     let timer = harness.next_probe().await;
-    harness.reconnect.network_changed.send_replace(1);
+    harness.switch_path();
     assert_eq!(harness.idle().await, ConnectionStatus::Unknown);
     assert!(timer.is_closed());
     let restarted = Instant::now();
@@ -340,7 +351,7 @@ async fn disabled_network_events_only_transfer_manual_checks() {
 
     harness.reconnect.request_manual();
     let manual = harness.next_probe().await;
-    harness.reconnect.network_changed.send_replace(2);
+    harness.switch_path();
     let replacement = harness.next_probe().await;
     assert!(manual.is_closed());
     assert!(replacement.send(Ok(NetworkOutcome::AlreadyOnline)).is_ok());
@@ -355,13 +366,10 @@ async fn drcom_edits_replace_unsubmitted_work_and_keep_waiters() {
     let first = harness.execute();
     let old = harness.next_probe().await;
     config.drcom.enhanced_security = !config.drcom.enhanced_security;
-    harness
-        .configurations
-        .send_replace(Configuration::Ready(config));
+    harness.configure(config);
     let second = harness.execute();
-    let replacement = harness.next_probe().await;
+    let replacement = harness.next_probe_for(config).await;
     assert!(old.is_closed());
-    assert_eq!(*harness.last_config.borrow(), Some(config));
     tokio::task::yield_now().await;
     assert!(replacement.send(Ok(NetworkOutcome::AlreadyOnline)).is_ok());
     assert_eq!(first.await.unwrap().unwrap(), "当前在线");
@@ -373,19 +381,38 @@ async fn drcom_edits_replace_unsubmitted_work_and_keep_waiters() {
 async fn a_new_caller_does_not_join_a_submitted_login_after_an_edit() {
     let mut config = config_with_interval(0);
     let mut harness = Harness::start(config);
-    let (old, submitted) = harness.next_attempt().await;
-    submitted.store(true, Ordering::Relaxed);
+    let old = harness.next_login().await;
     config.drcom.enhanced_security = !config.drcom.enhanced_security;
-    harness
-        .configurations
-        .send_replace(Configuration::Ready(config));
+    harness.configure(config);
     let manual = harness.execute();
     tokio::task::yield_now().await;
     assert!(old.send(Err(anyhow::anyhow!("old login"))).is_ok());
-    let next = harness.next_probe().await;
-    assert_eq!(*harness.last_config.borrow(), Some(config));
+    let next = harness.next_probe_for(config).await;
     assert!(next.send(Ok(NetworkOutcome::AlreadyOnline)).is_ok());
     assert_eq!(manual.await.unwrap().unwrap(), "当前在线");
+    harness.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_path_switch_lets_queued_callers_join_the_replacement_login() {
+    let mut config = config_with_interval(0);
+    let mut harness = Harness::with_mode(config, false);
+    let first = harness.execute();
+    let old = harness.next_login().await;
+
+    config.drcom.enhanced_security = !config.drcom.enhanced_security;
+    harness.configure(config);
+    let second = harness.execute();
+    tokio::task::yield_now().await;
+    assert!(!old.is_closed());
+
+    harness.switch_path();
+    let replacement = harness.next_probe_for(config).await;
+    assert!(old.is_closed());
+    assert!(replacement.send(Ok(NetworkOutcome::AlreadyOnline)).is_ok());
+    assert_eq!(first.await.unwrap().unwrap(), "当前在线");
+    assert_eq!(second.await.unwrap().unwrap(), "当前在线");
+    assert!(harness.probes.try_recv().is_err());
     harness.finish().await;
 }
 
@@ -395,7 +422,7 @@ async fn ipc_waits_for_the_replacement_check_after_a_switch() {
     let manual = harness.execute_via_ipc();
     let old = harness.next_probe().await;
     advance(Duration::from_secs(18)).await;
-    harness.reconnect.network_changed.send_replace(1);
+    harness.switch_path();
     let replacement = harness.next_probe().await;
     assert!(old.is_closed());
     advance(Duration::from_secs(13)).await;
@@ -410,16 +437,16 @@ async fn repeated_path_changes_do_not_extend_the_callers_deadline() {
     let start = Instant::now();
     let manual = harness.execute_via_ipc();
     let mut attempt = harness.next_probe().await;
-    for generation in 1..=2 {
+    for _ in 0..2 {
         advance(Duration::from_secs(20)).await;
-        harness.reconnect.network_changed.send_replace(generation);
+        harness.switch_path();
         let new = harness.next_probe().await;
         assert!(attempt.is_closed());
         attempt = new;
     }
     assert_eq!(manual.await.unwrap().unwrap_err(), "等待网络检查结果超时");
     assert_eq!(start.elapsed(), EXECUTE_TIMEOUT);
-    harness.reconnect.network_changed.send_replace(3);
+    harness.switch_path();
     assert_eq!(harness.idle().await, ConnectionStatus::Unknown);
     assert!(attempt.is_closed());
     harness.finish().await;
@@ -428,8 +455,7 @@ async fn repeated_path_changes_do_not_extend_the_callers_deadline() {
 #[tokio::test(start_paused = true)]
 async fn promoted_execute_keeps_its_check_and_enables_periodic_probes() {
     let mut harness = Harness::with_mode(config_with_interval(10), false);
-    let network = harness.reconnect.clone();
-    let manual = tokio::spawn(async move { network.execute().await });
+    let manual = harness.execute();
     let original = harness.next_probe().await;
     harness.task.enable_automatic();
     tokio::task::yield_now().await;
@@ -464,8 +490,7 @@ async fn timed_out_check_releases_its_slot_and_rearms_the_timer() {
 async fn a_submitted_check_can_confirm_online_after_its_deadline() {
     let mut harness = Harness::with_mode(Config::default(), false);
     let manual = harness.execute();
-    let (attempt, submitted) = harness.next_attempt().await;
-    submitted.store(true, Ordering::Relaxed);
+    let attempt = harness.next_login().await;
 
     advance(CHECK_TIMEOUT).await;
     let confirm = harness.next_confirmation().await;
@@ -484,8 +509,7 @@ async fn a_submitted_check_can_confirm_online_after_its_deadline() {
 async fn confirmation_timeout_reports_an_unknown_result() {
     let mut harness = Harness::with_mode(Config::default(), false);
     let manual = harness.execute();
-    let (_attempt, submitted) = harness.next_attempt().await;
-    submitted.store(true, Ordering::Relaxed);
+    let _attempt = harness.next_login().await;
 
     advance(CHECK_TIMEOUT).await;
     let confirm = harness.next_confirmation().await;
@@ -503,12 +527,11 @@ async fn confirmation_timeout_reports_an_unknown_result() {
 async fn a_path_change_cancels_confirmation_and_transfers_the_manual_caller() {
     let mut harness = Harness::with_mode(Config::default(), false);
     let manual = harness.execute();
-    let (_attempt, submitted) = harness.next_attempt().await;
-    submitted.store(true, Ordering::Relaxed);
+    let _attempt = harness.next_login().await;
 
     advance(CHECK_TIMEOUT).await;
     let confirm = harness.next_confirmation().await;
-    harness.reconnect.network_changed.send_replace(1);
+    harness.switch_path();
     let replacement = harness.next_probe().await;
     assert!(confirm.is_closed());
     assert!(!manual.is_finished());
@@ -523,8 +546,7 @@ async fn a_path_change_cancels_confirmation_and_transfers_the_manual_caller() {
 async fn a_gateway_rejection_does_not_trigger_confirmation() {
     let mut harness = Harness::with_mode(Config::default(), false);
     let manual = harness.execute();
-    let (attempt, submitted) = harness.next_attempt().await;
-    submitted.store(true, Ordering::Relaxed);
+    let attempt = harness.next_login().await;
     assert!(attempt.send(Err(anyhow::anyhow!("网关拒绝登录"))).is_ok());
 
     assert_eq!(manual.await.unwrap().unwrap_err(), "网关拒绝登录");
@@ -576,8 +598,7 @@ async fn losing_the_login_response_triggers_confirmation_before_the_deadline() {
 
     let mut harness = Harness::with_mode(Config::default(), false);
     let manual = harness.execute();
-    let (attempt, submitted) = harness.next_attempt().await;
-    submitted.store(true, Ordering::Relaxed);
+    let attempt = harness.next_login().await;
     assert!(
         attempt
             .send(Err(anyhow::Error::new(error).context("读取登录响应失败")))
@@ -598,10 +619,7 @@ async fn system_events_follow_saved_settings_and_manual_requests_bypass_them() {
     assert!(startup.send(Ok(NetworkOutcome::Offline)).is_ok());
     harness.idle().await;
 
-    harness
-        .reconnect
-        .network_changed
-        .send_modify(|generation| *generation += 1);
+    harness.switch_path();
     harness.reconnect.resumed.try_send(()).unwrap();
     assert!(
         timeout(Duration::from_secs(1), harness.probes.recv())
@@ -615,21 +633,14 @@ async fn system_events_follow_saved_settings_and_manual_requests_bypass_them() {
     harness.idle().await;
 
     config.reconnect.network_events = true;
-    let _ = harness
-        .configurations
-        .send_replace(Configuration::Ready(config));
-    harness
-        .reconnect
-        .network_changed
-        .send_modify(|generation| *generation += 1);
+    harness.configure(config);
+    harness.switch_path();
     let network = harness.next_probe().await;
     assert!(network.send(Ok(NetworkOutcome::Online("online"))).is_ok());
     assert_eq!(harness.idle().await, ConnectionStatus::Online);
 
     config.reconnect.power_events = true;
-    let _ = harness
-        .configurations
-        .send_replace(Configuration::Ready(config));
+    harness.configure(config);
     harness.reconnect.resumed.try_send(()).unwrap();
     let resumed = harness.next_probe().await;
     assert!(resumed.send(Ok(NetworkOutcome::AlreadyOnline)).is_ok());

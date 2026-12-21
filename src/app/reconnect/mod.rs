@@ -6,6 +6,7 @@ mod system_events;
 use tokio::{
     sync::{mpsc, oneshot, watch},
     task::{JoinError, JoinHandle},
+    time::timeout,
 };
 
 type CheckResult = Result<&'static str, String>;
@@ -28,8 +29,9 @@ pub(crate) enum ConnectionStatus {
     Unknown,
 }
 
-struct ManualRequest {
-    reply: Option<ManualReply>,
+enum ManualRequest {
+    Gui,
+    Execute(ManualReply),
 }
 
 #[derive(Clone)]
@@ -44,7 +46,7 @@ pub(crate) struct Reconnect {
 
 pub(super) struct Scheduler {
     manual: mpsc::Receiver<ManualRequest>,
-    network_changed: watch::Receiver<u64>,
+    network: NetworkPath,
     resumed: mpsc::Receiver<()>,
     state: watch::Sender<ConnectionState>,
 }
@@ -58,6 +60,15 @@ struct NetworkPath {
 impl NetworkPath {
     fn is_current(&self) -> bool {
         *self.changes.borrow() == self.generation
+    }
+
+    /// Connectivity can change without switching to a different path.
+    async fn changed(&mut self) -> Result<bool, watch::error::RecvError> {
+        self.changes.changed().await?;
+        let generation = *self.changes.borrow_and_update();
+        let switched = generation != self.generation;
+        self.generation = generation;
+        Ok(switched)
     }
 }
 
@@ -76,7 +87,10 @@ impl Reconnect {
             },
             Scheduler {
                 manual: manual_requests,
-                network_changed: network_events,
+                network: NetworkPath {
+                    changes: network_events,
+                    generation: 0,
+                },
                 resumed: power_events,
                 state: updates,
             },
@@ -88,26 +102,22 @@ impl Reconnect {
     }
 
     pub(crate) fn request_manual(&self) {
-        let _ = self.manual.try_send(ManualRequest { reply: None });
+        let _ = self.manual.try_send(ManualRequest::Gui);
     }
 
     pub(super) async fn execute(&self) -> Result<String, String> {
         // The caller's deadline spans queueing and all route changes.
-        tokio::time::timeout(scheduler::EXECUTE_TIMEOUT, self.execute_once())
+        let request = async {
+            let (reply, result) = oneshot::channel();
+            self.manual
+                .send(ManualRequest::Execute(reply))
+                .await
+                .map_err(|_| STOPPED)?;
+            result.await.map_err(|_| STOPPED)?.map(str::to_owned)
+        };
+        timeout(scheduler::EXECUTE_TIMEOUT, request)
             .await
-            .map_err(|_| "等待网络检查结果超时".to_owned())?
-    }
-
-    async fn execute_once(&self) -> Result<String, String> {
-        let (reply, result) = oneshot::channel();
-        self.manual
-            .send(ManualRequest { reply: Some(reply) })
-            .await
-            .map_err(|_| STOPPED.to_owned())?;
-        result
-            .await
-            .map_err(|_| STOPPED.to_owned())?
-            .map(str::to_owned)
+            .map_err(|_| "等待网络检查结果超时")?
     }
 }
 

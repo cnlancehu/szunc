@@ -7,15 +7,14 @@ use std::{
 
 use tokio::{
     runtime::Runtime,
-    sync::{oneshot, watch},
+    sync::watch,
     time::{Instant, sleep_until},
 };
 
 use self::checks::ActiveCheck;
 pub(super) use self::checks::EXECUTE_TIMEOUT;
 use super::{
-    ConnectionState, ConnectionStatus, ManualReply, NetworkPath, ReconnectTask,
-    Scheduler,
+    ConnectionState, ConnectionStatus, NetworkPath, ReconnectTask, Scheduler,
     connection::{self, NetworkOutcome},
 };
 use crate::{
@@ -85,9 +84,7 @@ impl Schedule {
         let previous = self.settings();
         self.config = config;
         let current = self.settings();
-        if !current.is_some_and(|s| s.power_events) {
-            self.resume_pending = false;
-        }
+        self.resume_pending &= current.is_some_and(|s| s.power_events);
         self.startup_pending =
             current.is_some() && (previous.is_none() || self.startup_pending);
         if previous.map(|s| s.interval) != current.map(|s| s.interval) {
@@ -111,16 +108,51 @@ impl Schedule {
             .map(|interval| Instant::now() + interval);
     }
 
-    fn network_trigger(&self, manual: bool) -> Option<Trigger> {
-        if self.settings().is_some_and(|s| s.network_events) {
-            Some(Trigger::Network)
-        } else if manual {
-            Some(Trigger::Manual)
-        } else if self.resume_pending {
-            Some(Trigger::Resume)
-        } else {
-            None
+    async fn on_network_change(
+        &mut self,
+        switched: bool,
+        check: &mut ActiveCheck,
+        state: &watch::Sender<ConnectionState>,
+    ) -> Option<Trigger> {
+        let enabled = self.settings().is_some_and(|s| s.network_events);
+        if !switched {
+            return (enabled && check.is_idle()).then_some(Trigger::Network);
         }
+
+        // A path switch invalidates the old probe even with events disabled.
+        if !check.is_idle() {
+            check.cancel().await;
+        } else if !enabled {
+            return None;
+        }
+        let trigger = if enabled {
+            Trigger::Network
+        } else if check.has_manual() {
+            Trigger::Manual
+        } else if self.resume_pending {
+            Trigger::Resume
+        } else {
+            state.send_replace(ConnectionState {
+                checking: false,
+                status: ConnectionStatus::Unknown,
+            });
+            self.rearm();
+            return None;
+        };
+        state.send_replace(ConnectionState {
+            checking: true,
+            status: ConnectionStatus::Connecting,
+        });
+        Some(trigger)
+    }
+
+    fn after_check(&mut self, status: ConnectionStatus) -> Option<Trigger> {
+        let resume = std::mem::take(&mut self.resume_pending);
+        if resume && status != ConnectionStatus::Online {
+            return Some(Trigger::Resume);
+        }
+        self.rearm();
+        None
     }
 
     async fn next_trigger(&self) -> Trigger {
@@ -181,8 +213,6 @@ impl Scheduler {
             *automatic_mode.borrow_and_update(),
         );
         let mut check = ActiveCheck::default();
-        let mut network_generation = 0;
-        let mut wait_for_login = false;
 
         loop {
             let settings = schedule.settings();
@@ -196,86 +226,35 @@ impl Scheduler {
                 }
                 change = configurations.changed() => {
                     if change.is_err() { break; }
-                    let next = configurations.borrow_and_update().clone();
-                    let auth_changed = schedule.update(next);
-                    if idle || !auth_changed { continue; }
-                    // A pending path change will already cancel this check.
-                    if *self.network_changed.borrow() != network_generation {
-                        continue;
-                    }
-                    // A submitted login may already have taken effect. Let it
-                    // finish, but don't give its result to new manual callers.
-                    if check.submitted() {
-                        wait_for_login = true;
-                        continue;
-                    }
-                    check.cancel().await;
-                    Trigger::Settings
+                    let config = configurations.borrow_and_update().clone();
+                    let auth_changed = schedule.update(config);
+                    // A pending path switch already replaces the check.
+                    if !auth_changed || !self.network.is_current() { continue; }
+                    check.on_auth_change().await
                 }
-                Ok(()) = self.network_changed.changed() => {
-                    let generation = *self.network_changed.borrow_and_update();
-                    let switched = generation != network_generation;
-                    network_generation = generation;
-                    if !idle {
-                        if !switched { continue; }
-                        check.cancel().await;
-                        wait_for_login = false;
-                    }
-                    let Some(trigger) = schedule.network_trigger(check.has_manual()) else {
-                        if !idle {
-                            self.state.send_replace(ConnectionState {
-                                checking: false,
-                                status: ConnectionStatus::Unknown,
-                            });
-                            schedule.rearm();
-                        }
-                        continue;
-                    };
-                    if switched {
-                        self.state.send_replace(ConnectionState {
-                            checking: true,
-                            status: ConnectionStatus::Connecting,
-                        });
-                    }
-                    trigger
+                Ok(switched) = self.network.changed() => {
+                    schedule.on_network_change(switched, &mut check, &self.state)
+                        .await
                 }
                 Some(()) = self.resumed.recv() => {
                     if !settings.is_some_and(|s| s.power_events) { continue; }
-                    if !idle {
-                        schedule.resume_pending = true;
-                        continue;
-                    }
-                    Trigger::Resume
+                    schedule.resume_pending = !idle;
+                    idle.then_some(Trigger::Resume)
                 }
-                status = check.complete(&self.state), if !idle => {
-                    wait_for_login = false;
-                    let resume = std::mem::take(&mut schedule.resume_pending);
-                    if !resume || status == ConnectionStatus::Online {
-                        schedule.rearm();
-                        continue;
-                    }
-                    Trigger::Resume
+                Some(status) = check.complete(&self.state), if !idle => {
+                    schedule.after_check(status)
                 }
-                request = self.manual.recv(), if !wait_for_login => {
+                request = self.manual.recv(), if check.accepts_manual() => {
                     let Some(request) = request else { break };
-                    if request.reply.as_ref().is_some_and(oneshot::Sender::is_closed) {
-                        continue;
-                    }
-                    check.add_manual(request.reply);
-                    Trigger::Manual
+                    check.add_manual(request)
                 }
-                trigger = schedule.next_trigger(), if idle => trigger,
+                trigger = schedule.next_trigger(), if idle => Some(trigger),
             };
 
-            if !check.is_idle() {
-                continue;
-            }
+            let Some(trigger) = trigger else { continue };
             let config = schedule.begin_check();
-            let network = NetworkPath {
-                changes: self.network_changed.clone(),
-                generation: network_generation,
-            };
-            let login_network = network.clone();
+            let login_network = self.network.clone();
+            let network = self.network.clone();
             let confirmation = confirm_online();
             check.start(
                 trigger,
