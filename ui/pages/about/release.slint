@@ -10,7 +10,7 @@ import {
 } from "@ui/components.slint";
 import { LogLevel } from "@ui/logging.slint";
 import { AppInfo } from "@ui/state.slint";
-import { FontWeight, Palette, Size } from "@ui/style.slint";
+import { FontWeight, Palette, Size, Transition } from "@ui/style.slint";
 import { UpdateState, UpdateStatus } from "state.slint";
 
 export component UpdatePanel inherits VerticalLayout {
@@ -31,13 +31,18 @@ export component UpdatePanel inherits VerticalLayout {
         : root.status == UpdateStatus.Verifying ? "正在验证签名"
         : "";
 
-    vertical-stretch: 0;
+    height: self.preferred-height;
     cross-axis-alignment: center;
     padding-top: Size.spacing-xs;
     padding-bottom: Size.spacing-xs;
     spacing: Size.spacing-base;
     accessible-role: groupbox;
     accessible-label: "软件更新";
+
+    animate height {
+        duration: Transition.duration;
+        easing: Transition.timing-function;
+    }
 
     if UpdateState.release.version != "": HorizontalLayout {
         alignment: center;
