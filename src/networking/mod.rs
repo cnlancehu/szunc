@@ -1,4 +1,4 @@
-use std::{sync::OnceLock, time::Duration};
+use std::{net::Ipv4Addr, sync::OnceLock, time::Duration};
 
 pub mod drcom;
 pub mod srun;
@@ -7,6 +7,7 @@ pub mod probe;
 
 use reqwest::{ClientBuilder, redirect::Policy};
 
+const SRUN_IP: Ipv4Addr = Ipv4Addr::new(172, 31, 63, 36);
 const SRUN_HOST: &str = "net.szu.edu.cn";
 const INTERNAL_REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -22,7 +23,7 @@ fn campus_https_client_builder() -> ClientBuilder {
     // Keep the hostname in HTTPS URLs for SNI and certificate verification.
     client_builder()
         .https_only(true)
-        .resolve(SRUN_HOST, ([172, 31, 63, 36], 443).into())
+        .resolve(SRUN_HOST, (SRUN_IP, 443).into())
 }
 
 /// HTTP client for internal network

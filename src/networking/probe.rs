@@ -1,4 +1,4 @@
-use reqwest::StatusCode;
+use reqwest::{StatusCode, header::CONTENT_TYPE};
 
 use super::{Status, drcom, srun};
 use crate::{
@@ -42,7 +42,25 @@ pub async fn execute(drcom_enhanced_security: bool) -> Status {
         return Status::NeedDrComLogin(props);
     }
 
-    let headers = response.headers().clone();
+    if status_code != StatusCode::OK {
+        if let Some(props) =
+            srun::probe_redirect(status_code, response.headers())
+        {
+            return Status::NeedSrunLogin(props);
+        }
+        warn!(
+            "响应未匹配已知的校园网认证门户",
+            details: format_args!("HTTP 状态码：{status_code}"),
+        );
+        return Status::Offline;
+    }
+
+    let is_html = response
+        .headers()
+        .get(CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("text/html"));
     let body = match response.text().await {
         Ok(body) => body,
         Err(error) => {
@@ -54,11 +72,11 @@ pub async fn execute(drcom_enhanced_security: bool) -> Status {
         }
     };
 
-    if status_code == StatusCode::OK && has_online_marker(&body) {
+    if has_online_marker(&body) {
         return Status::Online;
     }
 
-    if let Some(props) = srun::probe(status_code, &headers, &body) {
+    if is_html && let Some(props) = srun::probe_html(&body) {
         return Status::NeedSrunLogin(props);
     }
 

@@ -10,12 +10,12 @@ use anyhow::{Context, Result, bail};
 use regex::Regex;
 use reqwest::{
     StatusCode,
-    header::{CONTENT_TYPE, HeaderMap, LOCATION},
+    header::{HeaderMap, LOCATION},
 };
 use serde::Deserialize;
-use url::Url;
+use url::{Host, Url};
 
-use super::SRUN_HOST;
+use super::{SRUN_HOST, SRUN_IP};
 
 static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
     super::campus_https_client_builder()
@@ -96,29 +96,33 @@ fn entry_id(url: &Url) -> Option<u16> {
     }
 }
 
-pub fn probe(
+pub(super) fn probe_redirect(
     status: StatusCode,
     headers: &HeaderMap,
-    body: &str,
 ) -> Option<PortalRedirect> {
-    let url = if status.is_redirection() {
-        Url::parse(headers.get(LOCATION)?.to_str().ok()?).ok()?
-    } else {
-        let mime = headers
-            .get(CONTENT_TYPE)?
-            .to_str()
-            .ok()?
-            .split(';')
-            .next()?;
-        if status != StatusCode::OK
-            || !mime.trim().eq_ignore_ascii_case("text/html")
-        {
-            return None;
-        }
-        let tag = REFRESH_TAG.find(body)?;
-        let captures = REFRESH_URL.captures(tag.as_str())?;
-        Url::parse(&captures.get(1)?.as_str().replace("&amp;", "&")).ok()?
-    };
+    if !matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308) {
+        return None;
+    }
+    let mut url = Url::parse(headers.get(LOCATION)?.to_str().ok()?).ok()?;
+    // Mirror the gateway's 301 locally. Never request the HTTP entry page.
+    if url.scheme() == "http"
+        && url.host() == Some(Host::Ipv4(SRUN_IP))
+        && url.port_or_known_default() == Some(80)
+    {
+        url.set_scheme("https").ok()?;
+        url.set_host(Some(SRUN_HOST)).ok()?;
+    }
+    parse_portal(url)
+}
+
+pub(super) fn probe_html(body: &str) -> Option<PortalRedirect> {
+    let tag = REFRESH_TAG.find(body)?;
+    let captures = REFRESH_URL.captures(tag.as_str())?;
+    let target = captures.get(1)?.as_str().replace("&amp;", "&");
+    parse_portal(Url::parse(&target).ok()?)
+}
+
+fn parse_portal(url: Url) -> Option<PortalRedirect> {
     if !is_campus_portal(&url)
         || (url.path() != "/srun_portal_pc" && entry_id(&url).is_none())
     {
@@ -158,4 +162,52 @@ pub async fn login(
     portal::submit_login(&ac_id, username, &challenge.client_ip, &params)
         .await
         .context("教工区登录请求出错")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn redirect(location: &str) -> Option<PortalRedirect> {
+        let mut headers = HeaderMap::new();
+        headers.insert(LOCATION, location.parse().unwrap());
+        probe_redirect(StatusCode::FOUND, &headers)
+    }
+
+    #[test]
+    fn gateway_redirect_matches_the_https_entry() {
+        let path = concat!(
+            "/index_12.html?vlan_id1=0&vlan_id2=0",
+            "&mac=02%3A00%3A00%3A00%3A00%3A01&user_ip=192.0.2.5",
+        );
+        let portal = redirect(&format!("http://172.31.63.36{path}")).unwrap();
+        let https = format!("https://net.szu.edu.cn{path}");
+        assert_eq!(portal.page.as_str(), https.as_str());
+        assert_eq!(portal.page, redirect(&https).unwrap().page);
+        assert_eq!(entry_id(&portal.page), Some(12));
+        assert_eq!(portal.user_ip, Some("192.0.2.5".parse().unwrap()));
+    }
+
+    #[test]
+    fn unrelated_locations_are_rejected() {
+        for url in [
+            "http://172.31.63.37/index_12.html",
+            "http://172.31.63.36:8080/index_12.html",
+            "http://user@172.31.63.36/index_12.html",
+            "http://172.31.63.36/other",
+            "https://net.szu.edu.cn.example.org/index_12.html",
+        ] {
+            assert!(redirect(url).is_none(), "{url}");
+        }
+    }
+
+    #[test]
+    fn https_meta_refresh_still_works() {
+        let html = concat!(
+            r#"<meta http-equiv="refresh" content="0;url="#,
+            r#"https://net.szu.edu.cn/index_1.html?a=1&amp;ip=192.0.2.5">"#,
+        );
+        let page = probe_html(html).unwrap();
+        assert_eq!(page.user_ip, Some("192.0.2.5".parse().unwrap()));
+    }
 }
