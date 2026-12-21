@@ -16,8 +16,11 @@ use super::{
 use crate::logging::{error, info};
 
 pub(super) const CHECK_TIMEOUT: Duration = Duration::from_secs(25);
-// Leave time to send the result before the IPC server's 30-second deadline.
 pub(super) const CONFIRMATION_TIMEOUT: Duration = Duration::from_secs(3);
+// One original attempt and one replacement, including both confirmations.
+pub(in crate::app::reconnect) const EXECUTE_TIMEOUT: Duration = CHECK_TIMEOUT
+    .saturating_add(CONFIRMATION_TIMEOUT)
+    .saturating_mul(2);
 
 #[derive(Debug, thiserror::Error)]
 #[error("无法确认认证结果")]
@@ -28,6 +31,8 @@ struct AuthenticationUnconfirmed;
 #[derive(Default)]
 pub(super) struct ActiveCheck {
     task: JoinSet<(Trigger, Result<NetworkOutcome>)>,
+    submitted: Arc<AtomicBool>,
+    gui_requested: bool,
     replies: Vec<ManualReply>,
 }
 
@@ -38,7 +43,16 @@ impl ActiveCheck {
 
     pub(super) fn add_manual(&mut self, reply: Option<ManualReply>) {
         self.replies.retain(|reply| !reply.is_closed());
+        self.gui_requested |= reply.is_none();
         self.replies.extend(reply);
+    }
+
+    pub(super) fn has_manual(&self) -> bool {
+        self.gui_requested || self.replies.iter().any(|r| !r.is_closed())
+    }
+
+    pub(super) fn submitted(&self) -> bool {
+        self.submitted.load(Ordering::Relaxed)
     }
 
     pub(super) fn start<F>(
@@ -50,7 +64,8 @@ impl ActiveCheck {
     ) where
         F: Future<Output = Result<NetworkOutcome>> + Send + 'static,
     {
-        let submitted = Arc::new(AtomicBool::new(false));
+        self.submitted = Arc::new(AtomicBool::new(false));
+        let submitted = Arc::clone(&self.submitted);
         let probe = probe(Arc::clone(&submitted));
         state.send_modify(|state| state.checking = true);
         self.task.spawn(async move {
@@ -64,9 +79,9 @@ impl ActiveCheck {
     pub(super) async fn complete(
         &mut self,
         state: &watch::Sender<ConnectionState>,
-    ) {
+    ) -> ConnectionStatus {
         let Some(outcome) = self.task.join_next().await else {
-            return;
+            return state.borrow().status;
         };
         // Only publish results accepted by the scheduler. A path change can
         // discard a finished probe before this branch runs.
@@ -86,9 +101,11 @@ impl ActiveCheck {
             status,
         });
         let result = result.map_err(|error| format!("{error:#}"));
+        self.gui_requested = false;
         for reply in self.replies.drain(..) {
             let _ = reply.send(result.clone());
         }
+        status
     }
 
     pub(super) async fn cancel(&mut self) {

@@ -8,7 +8,7 @@ use tokio::{
 };
 
 use super::{
-    Handlers, RESPONSE_TIMEOUT, Reply, Request,
+    Handlers, Reply, Request,
     protocol::{self, MAX_FRAME},
 };
 
@@ -41,7 +41,8 @@ pub(super) async fn request(
 ) -> io::Result<Reply> {
     let bytes = protocol::encode_request(&request)?;
     timeout(IO_TIMEOUT, write_frame(&mut stream, &bytes)).await??;
-    let bytes = timeout(RESPONSE_TIMEOUT, read_frame(&mut stream)).await??;
+    let response_timeout = request.method.request_timeout() + IO_TIMEOUT;
+    let bytes = timeout(response_timeout, read_frame(&mut stream)).await??;
     protocol::decode_reply(&bytes)
 }
 

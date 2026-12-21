@@ -92,6 +92,13 @@ impl Reconnect {
     }
 
     pub(super) async fn execute(&self) -> Result<String, String> {
+        // The caller's deadline spans queueing and all route changes.
+        tokio::time::timeout(scheduler::EXECUTE_TIMEOUT, self.execute_once())
+            .await
+            .map_err(|_| "等待网络检查结果超时".to_owned())?
+    }
+
+    async fn execute_once(&self) -> Result<String, String> {
         let (reply, result) = oneshot::channel();
         self.manual
             .send(ManualRequest { reply: Some(reply) })

@@ -6,7 +6,6 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_repr::{Deserialize_repr, Serialize_repr};
 
 pub(super) const MAX_FRAME: usize = 8 * 1024 * 1024;
-pub(super) const RESPONSE_TIMEOUT: Duration = Duration::from_secs(35);
 
 /// The discriminants are part of the wire format.
 #[derive(
@@ -16,6 +15,16 @@ pub(super) const RESPONSE_TIMEOUT: Duration = Duration::from_secs(35);
 pub(crate) enum Method {
     Execute = 1,
     Activate = 2,
+}
+
+impl Method {
+    pub(super) fn request_timeout(self) -> Duration {
+        match self {
+            // Leave time for a replacement check when the route changes.
+            Self::Execute => Duration::from_secs(60),
+            Self::Activate => Duration::from_secs(30),
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]

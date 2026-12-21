@@ -1,13 +1,9 @@
-use std::{
-    collections::HashMap, future::Future, io, pin::Pin, sync::Arc,
-    time::Duration,
-};
+use std::{collections::HashMap, future::Future, io, pin::Pin, sync::Arc};
 
 use tokio::{sync::watch, time::timeout};
 
 use super::{Method, Reply, Request, platform};
 
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 pub(crate) const STOPPING: &str = "主进程正在退出";
 
 type ReplyFuture = Pin<Box<dyn Future<Output = Reply> + Send>>;
@@ -69,7 +65,7 @@ impl Handlers {
         tokio::select! {
             biased;
             _ = stopping.wait_for(|stopping| *stopping) => Err(STOPPING.into()),
-            response = timeout(REQUEST_TIMEOUT, self.handle(request)) => {
+            response = timeout(request.method.request_timeout(), self.handle(request)) => {
                 response.unwrap_or_else(|_| Err("进程间请求超时".into()))
             }
         }

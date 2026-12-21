@@ -12,6 +12,7 @@ use tokio::{
 };
 
 use self::checks::ActiveCheck;
+pub(super) use self::checks::EXECUTE_TIMEOUT;
 use super::{
     ConnectionState, ConnectionStatus, ManualReply, NetworkPath, ReconnectTask,
     Scheduler,
@@ -27,6 +28,7 @@ enum Trigger {
     Startup,
     Manual,
     Network,
+    Settings,
     Resume,
     Timer,
 }
@@ -37,6 +39,7 @@ impl Trigger {
             Self::Startup => "Startup check",
             Self::Manual => "Manually triggered",
             Self::Network => "Triggered by Network events",
+            Self::Settings => "Authentication settings changed",
             Self::Resume => "Triggered by Power events",
             Self::Timer => "Triggered by Timer",
         }
@@ -47,6 +50,7 @@ struct Schedule {
     config: Configuration,
     automatic: bool,
     startup_pending: bool,
+    resume_pending: bool,
     deadline: Option<Instant>,
 }
 
@@ -55,6 +59,7 @@ impl Schedule {
         Self {
             startup_pending: automatic
                 && matches!(config, Configuration::Ready(_)),
+            resume_pending: false,
             config,
             automatic,
             deadline: None,
@@ -70,15 +75,25 @@ impl Schedule {
         }
     }
 
-    fn update(&mut self, config: Configuration) {
+    /// Return whether an active check used different authentication settings.
+    fn update(&mut self, config: Configuration) -> bool {
+        let auth_changed = matches!(
+            (&self.config, &config),
+            (Configuration::Ready(old), Configuration::Ready(new))
+                if old.drcom != new.drcom
+        );
         let previous = self.settings();
         self.config = config;
         let current = self.settings();
+        if !current.is_some_and(|s| s.power_events) {
+            self.resume_pending = false;
+        }
         self.startup_pending =
             current.is_some() && (previous.is_none() || self.startup_pending);
         if previous.map(|s| s.interval) != current.map(|s| s.interval) {
             self.rearm();
         }
+        auth_changed
     }
 
     fn set_automatic(&mut self, enabled: bool) {
@@ -96,6 +111,18 @@ impl Schedule {
             .map(|interval| Instant::now() + interval);
     }
 
+    fn network_trigger(&self, manual: bool) -> Option<Trigger> {
+        if self.settings().is_some_and(|s| s.network_events) {
+            Some(Trigger::Network)
+        } else if manual {
+            Some(Trigger::Manual)
+        } else if self.resume_pending {
+            Some(Trigger::Resume)
+        } else {
+            None
+        }
+    }
+
     async fn next_trigger(&self) -> Trigger {
         if self.startup_pending {
             return Trigger::Startup;
@@ -111,6 +138,7 @@ impl Schedule {
 
     fn begin_check(&mut self) -> Configuration {
         self.startup_pending = false;
+        self.resume_pending = false;
         self.deadline = None;
         self.config.clone()
     }
@@ -154,6 +182,7 @@ impl Scheduler {
         );
         let mut check = ActiveCheck::default();
         let mut network_generation = 0;
+        let mut wait_for_login = false;
 
         loop {
             let settings = schedule.settings();
@@ -167,43 +196,73 @@ impl Scheduler {
                 }
                 change = configurations.changed() => {
                     if change.is_err() { break; }
-                    schedule.update(configurations.borrow_and_update().clone());
-                    continue;
+                    let next = configurations.borrow_and_update().clone();
+                    let auth_changed = schedule.update(next);
+                    if idle || !auth_changed { continue; }
+                    // A pending path change will already cancel this check.
+                    if *self.network_changed.borrow() != network_generation {
+                        continue;
+                    }
+                    // A submitted login may already have taken effect. Let it
+                    // finish, but don't give its result to new manual callers.
+                    if check.submitted() {
+                        wait_for_login = true;
+                        continue;
+                    }
+                    check.cancel().await;
+                    Trigger::Settings
                 }
                 Ok(()) = self.network_changed.changed() => {
                     let generation = *self.network_changed.borrow_and_update();
                     let switched = generation != network_generation;
                     network_generation = generation;
-                    let enabled = settings.is_some_and(|s| s.network_events);
-                    let follow_active = switched && !idle;
-                    if !enabled && !follow_active {
-                        continue;
-                    }
-                    if switched {
-                        // Manual requests follow a new path even in execute mode.
+                    if !idle {
+                        if !switched { continue; }
                         check.cancel().await;
+                        wait_for_login = false;
+                    }
+                    let Some(trigger) = schedule.network_trigger(check.has_manual()) else {
+                        if !idle {
+                            self.state.send_replace(ConnectionState {
+                                checking: false,
+                                status: ConnectionStatus::Unknown,
+                            });
+                            schedule.rearm();
+                        }
+                        continue;
+                    };
+                    if switched {
                         self.state.send_replace(ConnectionState {
                             checking: true,
                             status: ConnectionStatus::Connecting,
                         });
                     }
-                    Trigger::Network
+                    trigger
                 }
-                _ = check.complete(&self.state), if !idle => {
-                    schedule.rearm();
-                    continue;
+                Some(()) = self.resumed.recv() => {
+                    if !settings.is_some_and(|s| s.power_events) { continue; }
+                    if !idle {
+                        schedule.resume_pending = true;
+                        continue;
+                    }
+                    Trigger::Resume
                 }
-                request = self.manual.recv() => {
+                status = check.complete(&self.state), if !idle => {
+                    wait_for_login = false;
+                    let resume = std::mem::take(&mut schedule.resume_pending);
+                    if !resume || status == ConnectionStatus::Online {
+                        schedule.rearm();
+                        continue;
+                    }
+                    Trigger::Resume
+                }
+                request = self.manual.recv(), if !wait_for_login => {
                     let Some(request) = request else { break };
                     if request.reply.as_ref().is_some_and(oneshot::Sender::is_closed) {
                         continue;
                     }
                     check.add_manual(request.reply);
                     Trigger::Manual
-                }
-                Some(()) = self.resumed.recv() => {
-                    if !settings.is_some_and(|s| s.power_events) { continue; }
-                    Trigger::Resume
                 }
                 trigger = schedule.next_trigger(), if idle => trigger,
             };
