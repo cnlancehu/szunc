@@ -135,22 +135,6 @@ export component AboutPage inherits LVerticalScrollView {
             input-enabled: root.input-enabled;
             clicked => { root.open(self.address); }
         }
-
-        AboutLink {
-            label: "Issues";
-            address: "https://github.com/cnlancehu/szunc/issues";
-            icon: IconSet.CircleDot;
-            input-enabled: root.input-enabled;
-            clicked => { root.open(self.address); }
-        }
-
-        AboutLink {
-            label: "联系 Lance";
-            address: "https://lance.hk/contact/";
-            icon: IconSet.MessageCircle;
-            input-enabled: root.input-enabled;
-            clicked => { root.open(self.address); }
-        }
     }
 
     if root.feedback != "": LStatusMessage {
