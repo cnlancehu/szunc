@@ -7,13 +7,6 @@ on:
                 description: Create a release
                 type: boolean
                 default: true
-            asset_storage:
-                description: Use S3 mirror links or upload Forgejo attachments
-                type: choice
-                options:
-                    - forgejo
-                    - s3
-                default: s3
 
 permissions:
     contents: read
@@ -62,7 +55,9 @@ jobs:
             - uses: actions/upload-artifact@v7
               with:
                   name: ${{ runner.os }}
-                  path: dist/
+                  path: |
+                      dist/szunc-*.zip
+                      dist/szunc-*.tar.gz
                   if-no-files-found: error
                   compression-level: 0
 
@@ -92,4 +87,3 @@ jobs:
                   CODESIGN_PRIVATE_KEY: ${{ secrets.CODESIGN_PRIVATE_KEY }}
                   FORGEJO_TOKEN: ${{ secrets.FORGEJO_TOKEN }}
                   GH_TOKEN: ${{ github.token }}
-                  FORGEJO_ASSET_STORAGE: ${{ inputs.asset_storage }}

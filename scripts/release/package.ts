@@ -42,7 +42,7 @@ export async function packageBuild(
     if (platform !== "linux" && platform !== "win32" && platform !== "darwin") {
         throw new Error(`Unsupported platform: ${platform}`);
     }
-    const { download, update } = artifacts[platform][arch];
+    const { download } = artifacts[platform][arch];
 
     await mkdir(output, { recursive: true });
     const staging = await mkdtemp(join(output, ".package-"));
@@ -60,11 +60,37 @@ export async function packageBuild(
                 break;
         }
         await copyFile(archive, join(output, download));
-        if (update) {
-            await copyFile(executable, join(output, update));
-        }
     } finally {
         await rm(staging, { recursive: true, force: true });
     }
     console.log(`Packaged ${download}`);
+}
+
+// Only the manual downloads travel between jobs. Recover the exact binaries
+// from those archives before signing them for in-app updates on Forgejo.
+export async function prepareArtifacts(output = dist) {
+    const downloads: string[] = [];
+    const updates: string[] = [];
+    for (const { download, update } of Object.values(artifacts).flatMap(
+        Object.values,
+    )) {
+        const path = join(output, download);
+        const file = Bun.file(path);
+        if (!(await file.exists()) || !file.size) {
+            throw new Error(`Missing or empty release artifact: ${path}`);
+        }
+        downloads.push(path);
+        if (!update) continue;
+
+        const name = update.endsWith(".exe") ? "szunc.exe" : "szunc";
+        const archive = new Bun.Archive(await file.bytes());
+        const binary = (await archive.files(name)).get(name);
+        if (!binary?.size) {
+            throw new Error(`Missing or empty ${name} in ${download}`);
+        }
+        const target = join(output, update);
+        await Bun.write(target, binary);
+        updates.push(target);
+    }
+    return { downloads, updates };
 }

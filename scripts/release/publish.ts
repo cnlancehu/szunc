@@ -1,26 +1,23 @@
 import { $ } from "bun";
 import { basename, join } from "node:path";
 import { appVersion, root } from "../project";
-import { artifacts, dist } from "./artifacts";
+import { dist } from "./artifacts";
+import { prepareArtifacts } from "./package";
 import { signArtifacts } from "./sign";
 
 const forgejoReleases =
     "https://git.lance.hk/api/v1/repos/Lance/szunc-releases/releases";
 const forgejoReleaseBranch = "main";
-const mirrorOrigin = "https://szunc.cn-nb2.rains3.com";
 const installerTemplates = [
     "install.ps1",
     "linux-install.sh",
     "macos-install.sh",
 ];
 
-type ForgejoAssetStorage = "forgejo" | "s3";
-
 type ForgejoAsset = {
     name: string;
     size: number;
     type?: "attachment" | "external";
-    browser_download_url: string;
 };
 
 type ForgejoRelease = {
@@ -127,7 +124,6 @@ export async function publishForgejo(
     token: string,
     prerelease: boolean,
     files: string[],
-    storage: ForgejoAssetStorage,
 ) {
     async function forgejo(path: string, init?: RequestInit) {
         const headers = new Headers(init?.headers);
@@ -153,7 +149,7 @@ export async function publishForgejo(
     const json = { "Content-Type": "application/json" };
     let response = await forgejo(`/tags/${encodeURIComponent(tag)}`);
     if (response.status === 404) {
-        // Keep the release hidden until all asset links are registered.
+        // Keep the release hidden until all attachments are uploaded.
         response = await forgejo("", {
             method: "POST",
             headers: json,
@@ -172,19 +168,11 @@ export async function publishForgejo(
     for (const path of files) {
         const name = basename(path);
         const file = Bun.file(path);
-        const mirrorUrl =
-            storage === "s3"
-                ? `${mirrorOrigin}/${encodeURIComponent(tag)}/${encodeURIComponent(name)}`
-                : undefined;
         const existing = release.assets.find((asset) => asset.name === name);
         if (existing) {
-            const matches = mirrorUrl
-                ? existing.type === "external" &&
-                  existing.browser_download_url === mirrorUrl
-                : existing.type !== "external" && existing.size === file.size;
-            if (!matches) {
+            if (existing.type === "external" || existing.size !== file.size) {
                 throw new Error(
-                    `Existing Forgejo attachment does not match the selected storage or file: ${name}`,
+                    `Existing Forgejo attachment does not match the file: ${name}`,
                 );
             }
             continue;
@@ -193,11 +181,7 @@ export async function publishForgejo(
             throw new Error(`Published Forgejo release is missing ${name}`);
         }
         const body = new FormData();
-        if (mirrorUrl) {
-            body.set("external_url", mirrorUrl);
-        } else {
-            body.set("attachment", file, name);
-        }
+        body.set("attachment", file, name);
         const query = new URLSearchParams({ name });
         await check(
             await forgejo(`/${release.id}/assets?${query}`, {
@@ -230,11 +214,6 @@ export async function release() {
         );
     }
 
-    const storage = process.env.FORGEJO_ASSET_STORAGE || "forgejo";
-    if (storage !== "forgejo" && storage !== "s3") {
-        throw new Error(`Unknown Forgejo asset storage: ${storage}`);
-    }
-
     const version = await appVersion();
     const tag =
         process.env.GITHUB_REF_TYPE === "tag"
@@ -245,16 +224,8 @@ export async function release() {
     }
     const prerelease = version.split("+", 1)[0]!.includes("-");
 
-    const targets = Object.values(artifacts).flatMap(Object.values);
-    const names = targets.flatMap(({ download, update }) =>
-        update ? [download, update] : [download],
-    );
-    const buildFiles = [...new Set(names)].map((name) => join(dist, name));
-    for (const path of buildFiles) {
-        if (!(await Bun.file(path).exists())) {
-            throw new Error(`Missing release artifact: ${path}`);
-        }
-    }
+    const { downloads, updates } = await prepareArtifacts();
+    const buildFiles = [...downloads, ...updates];
     const installerFiles: string[] = [];
     for (const name of installerTemplates) {
         const template = await Bun.file(join(root, "package", name)).text();
@@ -283,8 +254,8 @@ export async function release() {
         GITHUB_SHA,
         GH_TOKEN,
         prerelease,
-        releaseFiles,
+        downloads,
     );
 
-    await publishForgejo(tag, FORGEJO_TOKEN, prerelease, releaseFiles, storage);
+    await publishForgejo(tag, FORGEJO_TOKEN, prerelease, releaseFiles);
 }
